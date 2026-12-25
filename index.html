@@ -1,0 +1,1965 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HelmBrief — Live Maritime Weather, Tides &amp; Passage Routing</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter Font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Leaflet CSS & JS for Live RainViewer Radar -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+                    colors: {
+                        navy: { 950: '#060d1b', 900: '#0f172a', 800: '#1e293b', 700: '#334155' },
+                        teal: { 500: '#14b8a6', 600: '#0d9488', 700: '#0f766e' },
+                        tide: { 500: '#0ea5e9', 600: '#0284c7', 700: '#0369a1' }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', system-ui, sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
+            -webkit-tap-highlight-color: transparent;
+        }
+        input[type=range] {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 6px;
+            border-radius: 9999px;
+            background: #cbd5e1;
+            outline: none;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #0d9488;
+            border: 2px solid #ffffff;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.25);
+            cursor: pointer;
+        }
+        .fade-in { animation: fadeIn 0.2s ease-out forwards; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(3px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .thin-scroll::-webkit-scrollbar { height: 6px; width: 6px; }
+        .thin-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+        #radar-map { z-index: 1; background: #0f172a; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Top Navy Header -->
+    <header class="bg-navy-900 text-white shadow-lg sticky top-0 z-30 border-b border-navy-700/80">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
+            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-teal-600 flex items-center justify-center shadow-inner">
+                            <i data-lucide="compass" class="w-6 h-6 text-white"></i>
+                        </div>
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <h1 class="text-xl font-extrabold tracking-tight leading-none">HelmBrief</h1>
+                                <span class="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 px-2 py-0.5 rounded-full">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                                    Live
+                                </span>
+                            </div>
+                            <p class="text-[11px] text-slate-300 mt-0.5">Weather &bull; Tide at the Helm &bull; Passage Routing</p>
+                        </div>
+                    </div>
+                    <div id="header-status-mobile" class="md:hidden"></div>
+                </div>
+
+                <!-- Three-Tab Navigation -->
+                <nav class="flex bg-navy-950/90 p-1 rounded-xl border border-navy-700/70 w-full md:w-auto">
+                    <button id="tab-briefing" onclick="setTab('briefing')" class="tab-btn flex-1 md:flex-none flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all bg-teal-600 text-white shadow">
+                        <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                        Briefing View
+                    </button>
+                    <button id="tab-route" onclick="setTab('route')" class="tab-btn flex-1 md:flex-none flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all text-slate-300 hover:text-white">
+                        <i data-lucide="route" class="w-3.5 h-3.5"></i>
+                        Route Weather
+                    </button>
+                    <button id="tab-lab" onclick="setTab('lab')" class="tab-btn flex-1 md:flex-none flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all text-slate-300 hover:text-white">
+                        <i data-lucide="activity" class="w-3.5 h-3.5"></i>
+                        Forecast Lab
+                    </button>
+                </nav>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 flex-1 space-y-5">
+
+        <!-- Inline Status / Error Banner -->
+        <div id="status-banner" class="hidden rounded-xl border px-4 py-2.5 text-xs font-semibold flex items-center justify-between gap-2 fade-in">
+            <div class="flex items-center gap-2">
+                <i id="status-banner-icon" data-lucide="info" class="w-4 h-4 shrink-0"></i>
+                <span id="status-banner-text"></span>
+            </div>
+            <button onclick="hideBanner()" class="opacity-70 hover:opacity-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+
+        <!-- Global Controls: Location Search + Boat Profile -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <!-- Location Card -->
+            <div class="lg:col-span-6 bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-col justify-between relative">
+                <div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <label for="location-search-input" class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                            <i data-lucide="map-pin" class="w-3.5 h-3.5 text-teal-600"></i>
+                            Start Location
+                        </label>
+                        <div class="flex items-center gap-2">
+                            <button onclick="useMyGPS()" class="inline-flex items-center gap-1 text-[10px] font-bold bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-800 border border-slate-200 px-2.5 py-1 rounded-full transition">
+                                <i data-lucide="locate-fixed" class="w-3 h-3 text-teal-600"></i>
+                                Use GPS
+                            </button>
+                            <span id="smart-model-badge" class="inline-flex items-center gap-1 text-[10px] font-bold bg-navy-900 text-teal-300 px-2.5 py-1 rounded-full">
+                                <i data-lucide="cpu" class="w-3 h-3"></i>
+                                <span id="smart-model-text">Auto</span>
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="relative">
+                        <div class="flex gap-2">
+                            <div class="relative flex-1">
+                                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                                <input
+                                    id="location-search-input"
+                                    type="text"
+                                    placeholder="Search port, bay, or island..."
+                                    autocomplete="off"
+                                    onkeydown="if(event.key==='Enter') searchLocations('start')"
+                                    class="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-300 text-slate-900 text-sm font-medium rounded-xl focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none"
+                                >
+                            </div>
+                            <button onclick="searchLocations('start')" class="px-4 py-2.5 bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold rounded-xl transition shrink-0">Go</button>
+                        </div>
+                        <div id="start-results-dropdown" class="hidden absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200 rounded-xl shadow-xl z-40 max-h-60 overflow-y-auto divide-y divide-slate-100"></div>
+                    </div>
+
+                    <!-- Quick Select Chips -->
+                    <div class="flex flex-wrap gap-1.5 mt-3">
+                        <button onclick="selectPreset('solomons')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-teal-50 hover:text-teal-800 border border-slate-200 transition">Solomons, MD</button>
+                        <button onclick="selectPreset('stuart')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-teal-50 hover:text-teal-800 border border-slate-200 transition">Stuart, FL</button>
+                        <button onclick="selectPreset('tortola')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-teal-50 hover:text-teal-800 border border-slate-200 transition">Tortola, BVI</button>
+                        <button onclick="selectPreset('hiroshima')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-teal-50 hover:text-teal-800 border border-slate-200 transition">Hiroshima, JP</button>
+                        <button onclick="selectPreset('barcelona')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-teal-50 hover:text-teal-800 border border-slate-200 transition">Barcelona, ES</button>
+                    </div>
+                </div>
+
+                <div class="mt-3.5 pt-3 border-t border-slate-100">
+                    <div class="flex items-center justify-between text-[11px] text-slate-500 mb-2">
+                        <span id="active-location-label" class="font-bold text-slate-800 truncate pr-2">Solomons, MD</span>
+                        <span id="active-coords-label" class="font-mono text-[10px] text-slate-400 shrink-0"></span>
+                    </div>
+                    <div id="quick-metrics" class="grid grid-cols-3 gap-2"></div>
+                </div>
+            </div>
+
+            <!-- Boat Profile Card -->
+            <div class="lg:col-span-6 bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-col justify-between">
+                <div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                        <span class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                            <i data-lucide="sailboat" class="w-3.5 h-3.5 text-teal-600"></i>
+                            Boat Profile &amp; Thresholds
+                        </span>
+                        <div id="header-status-desktop" class="hidden md:block"></div>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-2 mb-3.5">
+                        <button onclick="selectBoat('cutter51')" id="boat-cutter51" class="boat-btn text-left p-2.5 rounded-xl border-2 transition-all">
+                            <div class="text-xs font-bold leading-tight">51' Heavy Cutter</div>
+                            <div class="text-[10px] text-slate-500 mt-0.5">6.5kt &bull; 6.2ft draft</div>
+                        </button>
+                        <button onclick="selectBoat('cruiser35')" id="boat-cruiser35" class="boat-btn text-left p-2.5 rounded-xl border-2 transition-all">
+                            <div class="text-xs font-bold leading-tight">35' Coastal Cruiser</div>
+                            <div class="text-[10px] text-slate-500 mt-0.5">5.8kt &bull; 5.2ft draft</div>
+                        </button>
+                        <button onclick="selectBoat('daysailor24')" id="boat-daysailor24" class="boat-btn text-left p-2.5 rounded-xl border-2 transition-all">
+                            <div class="text-xs font-bold leading-tight">24' Day Sailor</div>
+                            <div class="text-[10px] text-slate-500 mt-0.5">4.8kt &bull; 4.0ft draft</div>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-x-4 gap-y-3 pt-2.5 border-t border-slate-100">
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <label for="slider-wind" class="text-[11px] font-semibold text-slate-700">Max Comfortable Wind</label>
+                            <span id="val-wind" class="text-[11px] font-bold text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200">22 kt</span>
+                        </div>
+                        <input id="slider-wind" type="range" min="10" max="35" step="1" value="22" oninput="handleSliderChange()" class="w-full">
+                    </div>
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <label for="slider-draft" class="text-[11px] font-semibold text-slate-700">Vessel Draft</label>
+                            <span id="val-draft" class="text-[11px] font-bold text-tide-700 bg-sky-50 px-1.5 py-0.5 rounded border border-sky-200">6.2 ft</span>
+                        </div>
+                        <input id="slider-draft" type="range" min="2.0" max="10.0" step="0.2" value="6.2" oninput="handleSliderChange()" class="w-full">
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Loading Spinner -->
+        <div id="loading-overlay" class="hidden bg-white rounded-2xl shadow-sm border border-slate-200 p-8 text-center space-y-3">
+            <div class="w-10 h-10 mx-auto rounded-full border-4 border-slate-200 border-t-teal-600 animate-spin"></div>
+            <h3 class="text-sm font-bold text-slate-900">Fetching Live Weather, Marine &amp; NWS Data...</h3>
+            <p id="loading-detail" class="text-xs text-teal-700 font-medium">Querying Open-Meteo APIs</p>
+        </div>
+
+        <!-- ======================================================= -->
+        <!-- TAB 1: BRIEFING VIEW                                    -->
+        <!-- ======================================================= -->
+        <div id="view-briefing" class="space-y-5 fade-in">
+            <!-- Automated Squall Alert Banner -->
+            <section id="squall-alert-banner" class="hidden rounded-2xl shadow-sm border p-4 sm:p-5 fade-in"></section>
+
+            <!-- Bottom Line Summary Card -->
+            <section id="bottom-line-card" class="rounded-2xl shadow-sm border p-5 sm:p-6"></section>
+
+            <!-- Tide at the Helm Card -->
+            <section class="bg-white rounded-2xl shadow-sm border border-sky-200/90 p-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                    <div>
+                        <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                            <i data-lucide="waves" class="w-4 h-4 text-tide-600"></i>
+                            Tide at the Helm
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-0.5">24h sea-level curve &amp; ocean current interaction relative to your vessel</p>
+                    </div>
+                    <span id="tide-chop-badge"></span>
+                </div>
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+                    <div class="lg:col-span-7">
+                        <div class="relative w-full h-48 bg-sky-50/40 rounded-xl border border-sky-100 p-2">
+                            <canvas id="tide-chart" class="w-full h-full block"></canvas>
+                        </div>
+                    </div>
+                    <div id="tide-metrics-grid" class="lg:col-span-5 grid grid-cols-1 gap-2.5"></div>
+                </div>
+            </section>
+
+            <!-- Barometric Pressure & Wind Shift Card -->
+            <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div class="lg:col-span-6 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col justify-between">
+                    <div>
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                            <div>
+                                <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                                    <i data-lucide="gauge" class="w-4 h-4 text-teal-600"></i>
+                                    Barometric Pressure Trend
+                                </h2>
+                                <p class="text-xs text-slate-500 mt-0.5">3-hour pressure delta &amp; 24h barograph (hPa)</p>
+                            </div>
+                            <span id="pressure-status-badge"></span>
+                        </div>
+                        <div id="pressure-metrics" class="grid grid-cols-3 gap-2.5 mb-3"></div>
+                    </div>
+                    <div class="relative w-full h-36 bg-slate-50/70 rounded-xl border border-slate-200/80 p-2">
+                        <canvas id="pressure-chart" class="w-full h-full block"></canvas>
+                    </div>
+                    <p id="pressure-takeaway" class="text-xs font-medium text-slate-600 mt-2.5"></p>
+                </div>
+
+                <div class="lg:col-span-6 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div>
+                            <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                                <i data-lucide="wind" class="w-4 h-4 text-teal-600"></i>
+                                Wind Shift Alerts (Veering / Backing)
+                            </h2>
+                            <p class="text-xs text-slate-500 mt-0.5">Flags &ge;35&deg; shifts within 1–2 hours</p>
+                        </div>
+                        <span id="wind-shift-badge"></span>
+                    </div>
+                    <div id="wind-shifts-list" class="space-y-2.5 flex-1 overflow-y-auto max-h-[250px] thin-scroll"></div>
+                </div>
+            </section>
+
+            <!-- Dynamic Anchorage Check -->
+            <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                    <div>
+                        <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                            <i data-lucide="anchor" class="w-4 h-4 text-navy-800"></i>
+                            <span id="anchorage-title">24-Hour Anchorage Check</span>
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-0.5">Dynamic assessment from live wind shifts, gusts &amp; sea state</p>
+                    </div>
+                    <span id="anchorage-badge"></span>
+                </div>
+                <div id="anchorage-grid" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+            </section>
+
+            <!-- Live 2-Hour RainViewer Radar -->
+            <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                    <div>
+                        <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                            <i data-lucide="radar" class="w-4 h-4 text-teal-600"></i>
+                            Live Radar &mdash; Past 2h Observed
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-0.5">RainViewer Universal Blue (color=2, maxZoom: 7)</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="radar-timestamp" class="text-[11px] font-mono font-bold text-navy-900 bg-slate-100 px-2.5 py-1 rounded-full border border-slate-200">Loading...</span>
+                        <span id="squall-status-badge"></span>
+                    </div>
+                </div>
+
+                <div class="relative w-full h-72 sm:h-80 rounded-xl overflow-hidden border border-slate-200">
+                    <div id="radar-map" class="w-full h-full"></div>
+                    <button type="button" onclick="if(state.radarMap && state.location) state.radarMap.setView([state.location.lat, state.location.lon], 7)" class="absolute top-3 right-3 z-[500] bg-white/95 hover:bg-teal-50 text-navy-900 border border-slate-300 shadow-md rounded-lg px-2.5 py-1.5 text-[11px] font-bold flex items-center gap-1 transition">
+                        <i data-lucide="crosshair" class="w-3.5 h-3.5 text-teal-600"></i>
+                        Center
+                    </button>
+                    <div id="squall-metrics-strip" class="absolute bottom-3 left-3 right-3 sm:right-auto z-[500] bg-navy-900/90 backdrop-blur text-white rounded-xl px-3.5 py-2 border border-navy-700 shadow-lg flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]"></div>
+                </div>
+
+                <div class="mt-3 flex flex-wrap items-center gap-3">
+                    <button id="radar-play-btn" onclick="toggleRadarPlay()" class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold rounded-xl transition shrink-0">
+                        <i id="radar-play-icon" data-lucide="play" class="w-3.5 h-3.5"></i>
+                        <span id="radar-play-text">Play</span>
+                    </button>
+                    <div class="flex-1 flex items-center gap-2 min-w-[160px]">
+                        <input id="radar-scrubber" type="range" min="0" max="0" value="0" oninput="scrubRadarFrame(this.value)" class="w-full">
+                    </div>
+                    <a href="https://www.rainviewer.com/" target="_blank" rel="noopener" class="text-[10px] font-semibold text-slate-500 hover:text-teal-700 underline shrink-0">Weather data by RainViewer</a>
+                </div>
+            </section>
+        </div>
+
+        <!-- ======================================================= -->
+        <!-- TAB 2: ROUTE WEATHER (PASSAGE MODE)                     -->
+        <!-- ======================================================= -->
+        <div id="view-route" class="hidden space-y-5 fade-in">
+            <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                <h2 class="text-base font-bold text-slate-900 flex items-center gap-2 mb-3">
+                    <i data-lucide="compass" class="w-4 h-4 text-teal-600"></i>
+                    Passage Planning Controls
+                </h2>
+
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-end">
+                    <div class="md:col-span-5 relative">
+                        <label class="text-[11px] font-bold uppercase tracking-wider text-slate-500 block mb-1">Destination Port / Waypoint</label>
+                        <div class="flex gap-2">
+                            <input
+                                id="dest-search-input"
+                                type="text"
+                                placeholder="Search destination (e.g., Annapolis, Virgin Gorda)..."
+                                autocomplete="off"
+                                onkeydown="if(event.key==='Enter') searchLocations('dest')"
+                                class="w-full px-3 py-2 bg-slate-50 border border-slate-300 text-slate-900 text-sm font-medium rounded-xl focus:ring-2 focus:ring-teal-500 outline-none"
+                            >
+                            <button onclick="searchLocations('dest')" class="px-3.5 py-2 bg-slate-800 hover:bg-navy-900 text-white text-xs font-bold rounded-xl shrink-0">Find</button>
+                        </div>
+                        <div id="dest-results-dropdown" class="hidden absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200 rounded-xl shadow-xl z-40 max-h-56 overflow-y-auto divide-y divide-slate-100"></div>
+                    </div>
+
+                    <div class="md:col-span-3">
+                        <label for="route-departure" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 block mb-1">Departure Hour</label>
+                        <input id="route-departure" type="datetime-local" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 text-slate-900 text-xs font-semibold rounded-xl focus:ring-2 focus:ring-teal-500 outline-none">
+                    </div>
+
+                    <div class="md:col-span-2">
+                        <label for="route-speed-input" class="text-[11px] font-bold uppercase tracking-wider text-slate-500 block mb-1">Cruise Speed (kt)</label>
+                        <input id="route-speed-input" type="number" step="0.1" min="2" max="15" value="6.5" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 text-slate-900 text-sm font-bold rounded-xl focus:ring-2 focus:ring-teal-500 outline-none">
+                    </div>
+
+                    <div class="md:col-span-2">
+                        <button onclick="calculatePassageRoute()" class="w-full px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold rounded-xl shadow-sm transition flex items-center justify-center gap-1.5">
+                            <i data-lucide="route" class="w-4 h-4"></i>
+                            Run Route
+                        </button>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2 mt-3.5 pt-3 border-t border-slate-100">
+                    <span class="text-[11px] font-semibold text-slate-400">Quick Routes:</span>
+                    <button onclick="applyRoutePreset('chesapeake')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-teal-50 hover:text-teal-800 border border-slate-200 transition">Solomons &rarr; Annapolis</button>
+                    <button onclick="applyRoutePreset('bvi')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-teal-50 hover:text-teal-800 border border-slate-200 transition">Tortola &rarr; Virgin Gorda</button>
+                    <button onclick="applyRoutePreset('florida')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-teal-50 hover:text-teal-800 border border-slate-200 transition">Stuart &rarr; Fort Pierce</button>
+                </div>
+            </section>
+
+            <div id="route-loading" class="hidden bg-white rounded-2xl shadow-sm border border-slate-200 p-8 text-center space-y-2">
+                <div class="w-10 h-10 mx-auto rounded-full border-4 border-slate-200 border-t-teal-600 animate-spin"></div>
+                <p class="text-xs font-semibold text-slate-700">Batching 5-waypoint Forecast &amp; Marine feeds...</p>
+            </div>
+
+            <div id="route-results" class="hidden space-y-5">
+                <section id="route-summary-banner" class="rounded-2xl shadow-sm border p-5"></section>
+
+                <!-- Route Briefing: Wave State % Breakdown & Day-by-Day Summary -->
+                <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                    <div class="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
+                            <i data-lucide="waves" class="w-4 h-4 text-tide-600"></i>
+                            Wave State Distribution (% of Route)
+                        </h3>
+                        <div id="route-wave-distribution" class="space-y-2.5"></div>
+                    </div>
+                    <div class="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
+                            <i data-lucide="calendar-days" class="w-4 h-4 text-teal-600"></i>
+                            Day-by-Day Passage Breakdown
+                        </h3>
+                        <div id="route-day-breakdown" class="space-y-2.5"></div>
+                    </div>
+                </section>
+
+                <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                    <div class="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col">
+                        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
+                            <i data-lucide="map" class="w-4 h-4 text-teal-600"></i>
+                            Mini-Route Track &amp; Wind Arrows
+                        </h3>
+                        <div class="relative flex-1 min-h-[260px] bg-sky-50/50 rounded-xl border border-sky-100 overflow-hidden">
+                            <canvas id="route-canvas" class="w-full h-full block"></canvas>
+                        </div>
+                        <p class="text-[10px] text-slate-400 mt-2">Arrows show wind direction blowing <em>toward</em> each waypoint at its ETA.</p>
+                    </div>
+                    <div class="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
+                            <i data-lucide="list-ordered" class="w-4 h-4 text-teal-600"></i>
+                            Leg-by-Leg ETA Timeline
+                        </h3>
+                        <div id="route-timeline" class="space-y-3"></div>
+                    </div>
+                </section>
+            </div>
+
+            <div id="route-empty" class="bg-white rounded-2xl shadow-sm border border-dashed border-slate-300 p-10 text-center">
+                <i data-lucide="navigation-2" class="w-10 h-10 text-slate-300 mx-auto mb-2"></i>
+                <h3 class="text-sm font-bold text-slate-700">No passage calculated yet</h3>
+                <p class="text-xs text-slate-500 mt-1">Search a destination above or tap a quick route preset to run a batched 5-waypoint forecast.</p>
+            </div>
+        </div>
+
+        <!-- ======================================================= -->
+        <!-- TAB 3: FORECAST LAB                                     -->
+        <!-- ======================================================= -->
+        <div id="view-lab" class="hidden space-y-5 fade-in">
+            <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
+                    <div>
+                        <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                            <i data-lucide="trending-up" class="w-4 h-4 text-teal-600"></i>
+                            24-Hour Wind, Gusts &amp; Wave Height
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-0.5">Hover or touch across the chart to inspect live hourly values</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <label for="model-select" class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Model:</label>
+                        <select id="model-select" onchange="handleModelOverride(this.value)" class="bg-slate-50 border border-slate-300 text-slate-900 text-xs font-bold rounded-xl px-3 py-1.5 focus:ring-2 focus:ring-teal-500 outline-none">
+                            <option value="auto">Auto (Best Match / Regional)</option>
+                            <option value="ecmwf_ifs025">ECMWF IFS 0.25&deg;</option>
+                            <option value="gfs_seamless">GFS Seamless (NOAA)</option>
+                            <option value="jma_seamless">JMA Seamless (Japan)</option>
+                            <option value="icon_eu">ICON-EU (Europe/Med)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-4 text-[11px] font-semibold mb-2">
+                    <span class="flex items-center gap-1.5 text-slate-600"><span class="w-3 h-0.5 bg-teal-600 inline-block"></span> Wind (kt)</span>
+                    <span class="flex items-center gap-1.5 text-slate-600"><span class="w-3 h-0.5 border-t-2 border-dashed border-amber-500 inline-block"></span> Gusts (kt)</span>
+                    <span class="flex items-center gap-1.5 text-slate-600"><span class="w-2.5 h-2.5 rounded-sm bg-sky-200 border border-sky-400 inline-block"></span> Wave Height (ft)</span>
+                </div>
+
+                <div class="relative w-full h-64 sm:h-72">
+                    <canvas id="hourly-chart" class="w-full h-full block cursor-crosshair"></canvas>
+                    <div id="chart-tooltip" class="hidden pointer-events-none absolute bg-navy-900/95 text-white text-[11px] rounded-xl px-3 py-2 shadow-lg border border-navy-700 z-10 min-w-[155px]"></div>
+                </div>
+            </section>
+
+            <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div class="lg:col-span-8 bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                            <i data-lucide="table-2" class="w-4 h-4 text-teal-600"></i>
+                            24-Hour Data Table
+                        </h2>
+                        <span id="table-tz-badge" class="text-[11px] font-mono text-slate-400"></span>
+                    </div>
+                    <div class="overflow-x-auto thin-scroll max-h-[420px]">
+                        <table class="w-full text-left border-collapse whitespace-nowrap">
+                            <thead class="sticky top-0 bg-slate-50 z-10 border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-500">
+                                <tr>
+                                    <th class="py-2.5 px-2.5 font-bold">Time</th>
+                                    <th class="py-2.5 px-2.5 font-bold">Wind</th>
+                                    <th class="py-2.5 px-2.5 font-bold">Gust</th>
+                                    <th class="py-2.5 px-2.5 font-bold">Dir</th>
+                                    <th class="py-2.5 px-2.5 font-bold">Wave Ht / Per</th>
+                                    <th class="py-2.5 px-2.5 font-bold">Pressure</th>
+                                    <th class="py-2.5 px-2.5 font-bold">CAPE</th>
+                                </tr>
+                            </thead>
+                            <tbody id="hourly-table-body" class="text-xs divide-y divide-slate-100"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="lg:col-span-4 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col">
+                    <h2 class="text-base font-bold text-slate-900 flex items-center gap-2 mb-3">
+                        <i data-lucide="shield-alert" class="w-4 h-4 text-teal-600"></i>
+                        Active NWS Alerts (US)
+                    </h2>
+                    <div id="raw-nws-panel" class="space-y-2.5 text-xs flex-1 overflow-y-auto max-h-[380px] thin-scroll"></div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <footer class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 text-center text-[11px] text-slate-500 border-t border-slate-200/80 mt-4">
+        Live weather, tides &amp; marine data by <a href="https://open-meteo.com/" target="_blank" rel="noopener" class="underline hover:text-teal-700 font-medium">Open-Meteo</a> &amp; US alerts by <a href="https://www.weather.gov/" target="_blank" rel="noopener" class="underline hover:text-teal-700 font-medium">NOAA/NWS</a>. Always verify official marine broadcasts before departing.
+    </footer>
+
+    <script>
+        // ============================================================
+        // 1. CONSTANTS, PRESETS & GLOBAL STATE
+        // ============================================================
+        const PRESETS = {
+            solomons:  { name: 'Solomons, MD (Chesapeake Bay)', lat: 38.3189, lon: -76.4530 },
+            stuart:    { name: 'Stuart, FL (Atlantic Coastal)', lat: 27.1975, lon: -80.2528 },
+            tortola:   { name: 'Tortola, British Virgin Islands', lat: 18.4286, lon: -64.6185 },
+            hiroshima: { name: 'Hiroshima, JP (Seto Inland Sea)', lat: 34.3853, lon: 132.4553 },
+            barcelona: { name: 'Barcelona, ES (Mediterranean)', lat: 41.3874, lon: 2.1686 }
+        };
+
+        const ROUTE_PRESETS = {
+            chesapeake: { start: PRESETS.solomons, dest: { name: 'Annapolis, MD', lat: 38.9784, lon: -76.4922 } },
+            bvi:        { start: PRESETS.tortola,  dest: { name: 'Virgin Gorda, BVI', lat: 18.4480, lon: -64.4396 } },
+            florida:    { start: PRESETS.stuart,   dest: { name: 'Fort Pierce, FL', lat: 27.4467, lon: -80.3256 } }
+        };
+
+        const BOAT_PROFILES = {
+            cutter51:    { id: 'cutter51',    name: "51' Heavy Cutter",    maxWind: 22, draft: 6.2, speed: 6.5 },
+            cruiser35:   { id: 'cruiser35',   name: "35' Coastal Cruiser", maxWind: 18, draft: 5.2, speed: 5.8 },
+            daysailor24: { id: 'daysailor24', name: "24' Day Sailor",      maxWind: 15, draft: 4.0, speed: 4.8 }
+        };
+
+        const MODEL_LABELS = {
+            best_match:   'Best Match',
+            ecmwf_ifs025: 'ECMWF IFS',
+            gfs_seamless: 'GFS Seamless',
+            jma_seamless: 'JMA Seamless',
+            icon_eu:      'ICON-EU'
+        };
+
+        const state = {
+            tab: 'briefing',
+            boatId: 'cutter51',
+            maxWind: 22,
+            draft: 6.2,
+            cruiseSpeed: 6.5,
+            location: PRESETS.solomons,
+            destLocation: null,
+            modelOverride: 'auto',
+            liveData: null,
+            nwsAlerts: [],
+            inUSWaters: true,
+            routeResult: null,
+            radarMap: null,
+            radarMarker: null,
+            radarHost: '',
+            radarFrames: [],
+            radarLayers: [],
+            radarIdx: 0,
+            radarPlaying: false,
+            radarTimer: null
+        };
+
+        let chartPoints = [];
+
+        // ============================================================
+        // 2. PURE HELPER UTILITIES
+        // ============================================================
+        function toRad(d) { return (d * Math.PI) / 180; }
+        function toDeg(r) { return (r * 180) / Math.PI; }
+
+        function degToCompass(deg) {
+            if (deg == null || isNaN(deg)) return '—';
+            const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+            return dirs[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16];
+        }
+
+        function angleDiff(a, b) {
+            const d = Math.abs(a - b) % 360;
+            return d > 180 ? 360 - d : d;
+        }
+
+        function signedAngleDiff(fromDeg, toDeg) {
+            return ((toDeg - fromDeg + 540) % 360) - 180;
+        }
+
+        function haversineNM(lat1, lon1, lat2, lon2) {
+            const R = 3440.065;
+            const dLat = toRad(lat2 - lat1);
+            const dLon = toRad(lon2 - lon1);
+            const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
+        function calcBearing(lat1, lon1, lat2, lon2) {
+            const y = Math.sin(toRad(lon2 - lon1)) * Math.cos(toRad(lat2));
+            const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) - Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lon2 - lon1));
+            return (toDeg(Math.atan2(y, x)) + 360) % 360;
+        }
+
+        function trueWindAngleLabel(bearingDeg, windFromDeg) {
+            const twa = angleDiff(bearingDeg, windFromDeg);
+            if (twa <= 32) return { label: 'Head-to-Wind', angle: Math.round(twa), tone: 'text-rose-700 bg-rose-50 border-rose-200' };
+            if (twa <= 65) return { label: 'Close-Hauled', angle: Math.round(twa), tone: 'text-amber-700 bg-amber-50 border-amber-200' };
+            if (twa <= 115) return { label: 'Beam Reach', angle: Math.round(twa), tone: 'text-emerald-700 bg-emerald-50 border-emerald-200' };
+            if (twa <= 155) return { label: 'Broad Reach', angle: Math.round(twa), tone: 'text-teal-700 bg-teal-50 border-teal-200' };
+            return { label: 'Running', angle: Math.round(twa), tone: 'text-sky-700 bg-sky-50 border-sky-200' };
+        }
+
+        function waveAngleLabel(bearingDeg, waveFromDeg) {
+            if (waveFromDeg == null || isNaN(waveFromDeg)) {
+                return { label: 'Sheltered', angle: 0, tone: 'text-slate-600 bg-slate-50 border-slate-200' };
+            }
+            const rel = angleDiff(bearingDeg, waveFromDeg);
+            if (rel <= 35) return { label: 'Head Sea', angle: Math.round(rel), tone: 'text-rose-700 bg-rose-50 border-rose-200' };
+            if (rel <= 65) return { label: 'Bow Quartering', angle: Math.round(rel), tone: 'text-amber-700 bg-amber-50 border-amber-200' };
+            if (rel <= 115) return { label: 'Beam Sea', angle: Math.round(rel), tone: 'text-amber-700 bg-amber-50 border-amber-200' };
+            if (rel <= 145) return { label: 'Stern Quartering', angle: Math.round(rel), tone: 'text-teal-700 bg-teal-50 border-teal-200' };
+            return { label: 'Following Sea', angle: Math.round(rel), tone: 'text-emerald-700 bg-emerald-50 border-emerald-200' };
+        }
+
+        function waveComfortLabel(waveFt, period) {
+            if (waveFt == null || isNaN(waveFt)) return { label: 'Sheltered / Flat', steepness: 0, status: 'go' };
+            const steepness = period && period > 0 ? waveFt / period : 0;
+            if (waveFt >= 5.0 || steepness >= 0.85) return { label: 'Heavy / Rough', steepness, status: 'nogo' };
+            if (waveFt >= 3.2 || steepness >= 0.65) return { label: 'Steep / Uncomfortable', steepness, status: 'caution' };
+            if (waveFt >= 1.6 || steepness >= 0.42) return { label: 'Moderate Chop', steepness, status: 'caution' };
+            return { label: 'Smooth', steepness, status: 'go' };
+        }
+
+        function isLikelyUSWaters(lat, lon) {
+            const conus = lat >= 24 && lat <= 49.5 && lon >= -125.5 && lon <= -66.5;
+            const prUsvi = lat >= 17.5 && lat <= 19.0 && lon >= -67.5 && lon <= -64.4;
+            const hawaii = lat >= 18.5 && lat <= 22.5 && lon >= -160.5 && lon <= -154.5;
+            return conus || prUsvi || hawaii;
+        }
+
+        function pickSmartRegionalModel(lat, lon) {
+            if (lat >= 5 && lat <= 50 && lon >= 115 && lon <= 155) return { model: 'jma_seamless', region: 'East Asia (JMA)' };
+            if (lat >= 30 && lat <= 70 && lon >= -15 && lon <= 40) return { model: 'icon_eu', region: 'Europe / Med (ICON-EU)' };
+            return { model: 'best_match', region: 'Americas (Best Match)' };
+        }
+
+        function showBanner(text, type) {
+            const b = document.getElementById('status-banner');
+            const i = document.getElementById('status-banner-icon');
+            const t = document.getElementById('status-banner-text');
+            const styles = {
+                info: 'bg-sky-50 border-sky-200 text-sky-900',
+                warn: 'bg-amber-50 border-amber-200 text-amber-900',
+                error: 'bg-rose-50 border-rose-200 text-rose-900'
+            };
+            b.className = `rounded-xl border px-4 py-2.5 text-xs font-semibold flex items-center justify-between gap-2 fade-in ${styles[type] || styles.info}`;
+            t.textContent = text;
+            i.setAttribute('data-lucide', type === 'error' ? 'alert-octagon' : type === 'warn' ? 'alert-triangle' : 'info');
+            b.classList.remove('hidden');
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function hideBanner() {
+            document.getElementById('status-banner').classList.add('hidden');
+        }
+
+        function getBadgeHTML(status, label) {
+            const styles = {
+                go: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+                caution: 'bg-amber-100 text-amber-800 border-amber-300',
+                nogo: 'bg-rose-100 text-rose-800 border-rose-300'
+            };
+            const dots = { go: 'bg-emerald-500', caution: 'bg-amber-500', nogo: 'bg-rose-500' };
+            return `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold border ${styles[status] || styles.go} shadow-sm whitespace-nowrap"><span class="w-2 h-2 rounded-full ${dots[status] || dots.go}"></span>${label}</span>`;
+        }
+
+        // ============================================================
+        // 3. GEOCODING & GPS
+        // ============================================================
+        async function searchLocations(target, autoPickFirst = false) {
+            const inputId = target === 'start' ? 'location-search-input' : 'dest-search-input';
+            const ddId = target === 'start' ? 'start-results-dropdown' : 'dest-results-dropdown';
+            const rawQ = document.getElementById(inputId).value.trim();
+            const dd = document.getElementById(ddId);
+
+            if (!rawQ) {
+                dd.innerHTML = `<div class="p-3 text-xs text-amber-700 font-medium">Please type a port, bay, or city name first.</div>`;
+                dd.classList.remove('hidden');
+                return null;
+            }
+
+            dd.innerHTML = `<div class="p-3 text-xs text-slate-500">Searching worldwide ports for "${rawQ}"...</div>`;
+            dd.classList.remove('hidden');
+
+            try {
+                // Open-Meteo geocoding is strict about commas/state suffixes (e.g. "Annapolis, MD")
+                const cleanQ = rawQ.split(',')[0].trim();
+                let res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(rawQ)}&count=6&language=en&format=json`);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                let json = await res.json();
+
+                // Fallback: retry with just the text before the comma if no results returned
+                if ((!json.results || !json.results.length) && cleanQ && cleanQ !== rawQ) {
+                    res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cleanQ)}&count=6&language=en&format=json`);
+                    if (res.ok) json = await res.json();
+                }
+
+                if (!json.results || !json.results.length) {
+                    dd.innerHTML = `<div class="p-3 text-xs text-rose-600 font-medium">No matches found for "${rawQ}". Try just the city name (e.g., "Annapolis" or "Norfolk").</div>`;
+                    return null;
+                }
+
+                if (autoPickFirst) {
+                    const top = json.results[0];
+                    const label = [top.name, top.admin1, top.country].filter(Boolean).join(', ');
+                    pickLocation(target, label, top.latitude, top.longitude);
+                    return { name: label, lat: top.latitude, lon: top.longitude };
+                }
+
+                dd.innerHTML = json.results.map(r => {
+                    const label = [r.name, r.admin1, r.country].filter(Boolean).join(', ');
+                    const safe = label.replace(/'/g, "\\'");
+                    return `
+                        <button type="button" onclick="pickLocation('${target}', '${safe}', ${r.latitude}, ${r.longitude})" class="w-full text-left px-3.5 py-2.5 hover:bg-teal-50 flex items-center justify-between gap-2 transition">
+                            <div>
+                                <div class="text-xs font-bold text-slate-900">${r.name}</div>
+                                <div class="text-[11px] text-slate-500">${[r.admin1, r.country].filter(Boolean).join(', ')}</div>
+                            </div>
+                            <span class="text-[10px] font-mono text-slate-400">${r.latitude.toFixed(2)}, ${r.longitude.toFixed(2)}</span>
+                        </button>
+                    `;
+                }).join('');
+                return json.results[0];
+            } catch (e) {
+                dd.innerHTML = `<div class="p-3 text-xs text-rose-600 font-medium">Search error: ${e.message}. Check your connection or try again.</div>`;
+                return null;
+            }
+        }
+
+        function pickLocation(target, name, lat, lon) {
+            if (target === 'start') {
+                document.getElementById('start-results-dropdown').classList.add('hidden');
+                document.getElementById('location-search-input').value = name;
+                state.location = { name, lat, lon };
+                loadLocationData();
+            } else {
+                document.getElementById('dest-results-dropdown').classList.add('hidden');
+                document.getElementById('dest-search-input').value = name;
+                state.destLocation = { name, lat, lon };
+            }
+        }
+
+        function selectPreset(key) {
+            if (!PRESETS[key]) return;
+            document.getElementById('start-results-dropdown').classList.add('hidden');
+            document.getElementById('location-search-input').value = '';
+            state.location = PRESETS[key];
+            loadLocationData();
+        }
+
+        function useMyGPS() {
+            if (!navigator.geolocation) {
+                showBanner('Geolocation is not supported in this browser.', 'warn');
+                return;
+            }
+            showBanner('Requesting current GPS coordinates...', 'info');
+            navigator.geolocation.getCurrentPosition(
+                pos => {
+                    hideBanner();
+                    state.location = {
+                        name: `GPS (${pos.coords.latitude.toFixed(3)}, ${pos.coords.longitude.toFixed(3)})`,
+                        lat: pos.coords.latitude,
+                        lon: pos.coords.longitude
+                    };
+                    loadLocationData();
+                },
+                err => showBanner(`GPS unavailable: ${err.message}`, 'warn'),
+                { timeout: 8000 }
+            );
+        }
+
+        function handleModelOverride(val) {
+            state.modelOverride = val;
+            loadLocationData();
+        }
+
+        // ============================================================
+        // 4. LIVE DATA FETCHING (Promise.allSettled)
+        // ============================================================
+        async function fetchJsonSafe(url, opts) {
+            const res = await fetch(url, opts);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return await res.json();
+        }
+
+        async function loadLocationData() {
+            hideBanner();
+            const { name, lat, lon } = state.location;
+            const smart = pickSmartRegionalModel(lat, lon);
+            const selectedModel = state.modelOverride === 'auto' ? smart.model : state.modelOverride;
+
+            document.getElementById('active-location-label').textContent = name;
+            document.getElementById('active-coords-label').textContent = `${lat.toFixed(3)}°, ${lon.toFixed(3)}°`;
+            document.getElementById('smart-model-text').textContent = state.modelOverride === 'auto'
+                ? `Auto: ${MODEL_LABELS[selectedModel] || selectedModel}`
+                : `Manual: ${MODEL_LABELS[selectedModel] || selectedModel}`;
+
+            document.getElementById('loading-overlay').classList.remove('hidden');
+            document.getElementById('loading-detail').textContent = `Querying ${MODEL_LABELS[selectedModel] || selectedModel}, Marine & NWS for ${name}...`;
+
+            const forecastUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,precipitation_probability,pressure_msl,cape&wind_speed_unit=kn&forecast_days=2&timezone=auto&models=${selectedModel}`;
+            const marineUrl = `https://marine-api.open-meteo.com/v1/marine?latitude=${lat}&longitude=${lon}&hourly=wave_height,wave_direction,wave_period,sea_level_height_msl,ocean_current_velocity,ocean_current_direction&length_unit=imperial&timezone=auto`;
+            state.inUSWaters = isLikelyUSWaters(lat, lon);
+            const nwsUrl = `https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`;
+
+            const tasks = [
+                fetchJsonSafe(forecastUrl),
+                fetchJsonSafe(marineUrl),
+                state.inUSWaters ? fetchJsonSafe(nwsUrl, { headers: { Accept: 'application/geo+json' } }) : Promise.resolve(null)
+            ];
+
+            const [fSettled, mSettled, nSettled] = await Promise.allSettled(tasks);
+            document.getElementById('loading-overlay').classList.add('hidden');
+
+            if (fSettled.status !== 'fulfilled' || !fSettled.value || !fSettled.value.hourly) {
+                const reason = fSettled.status === 'rejected' ? fSettled.reason.message : 'Empty response';
+                showBanner(`Forecast API failed (${reason}). Check connection and retry.`, 'error');
+                return;
+            }
+
+            const fJson = fSettled.value;
+            const mJson = (mSettled.status === 'fulfilled' && mSettled.value && mSettled.value.hourly) ? mSettled.value : null;
+
+            state.nwsAlerts = [];
+            if (nSettled.status === 'fulfilled' && nSettled.value && Array.isArray(nSettled.value.features)) {
+                state.nwsAlerts = nSettled.value.features.map(f => ({
+                    event: f.properties.event || 'Alert',
+                    headline: f.properties.headline || f.properties.event || 'Active NWS Alert',
+                    description: f.properties.description || '',
+                    severity: f.properties.severity || 'Moderate',
+                    expires: f.properties.expires || null
+                }));
+            }
+
+            const times = fJson.hourly.time || [];
+            const nowPrefix = new Date().toISOString().slice(0, 13);
+            let startIdx = times.findIndex(t => t.slice(0, 13) >= nowPrefix);
+            if (startIdx < 0) startIdx = 0;
+
+            const hourly = [];
+            for (let i = startIdx; i < Math.min(startIdx + 24, times.length); i++) {
+                const mh = mJson ? mJson.hourly : null;
+                hourly.push({
+                    time: times[i],
+                    label: times[i].slice(11, 16),
+                    wind: fJson.hourly.wind_speed_10m?.[i] ?? 0,
+                    gust: fJson.hourly.wind_gusts_10m?.[i] ?? fJson.hourly.wind_speed_10m?.[i] ?? 0,
+                    dir: fJson.hourly.wind_direction_10m?.[i] ?? 0,
+                    tempC: fJson.hourly.temperature_2m?.[i] ?? null,
+                    pressure: fJson.hourly.pressure_msl?.[i] ?? 1013,
+                    rainProb: fJson.hourly.precipitation_probability?.[i] ?? 0,
+                    cape: fJson.hourly.cape?.[i] ?? 0,
+                    // length_unit=imperial returns wave_height & sea_level_height_msl in feet
+                    waveFt: mh?.wave_height?.[i] ?? null,
+                    wavePeriod: mh?.wave_period?.[i] ?? null,
+                    waveDir: mh?.wave_direction?.[i] ?? null,
+                    seaLevelRaw: mh?.sea_level_height_msl?.[i] ?? null,
+                    currentKt: mh?.ocean_current_velocity?.[i] != null ? mh.ocean_current_velocity[i] * 0.539957 : null,
+                    currentDir: mh?.ocean_current_direction?.[i] ?? null
+                });
+            }
+
+            const slVals = hourly.filter(h => h.seaLevelRaw != null).map(h => h.seaLevelRaw);
+            const slMean = slVals.length ? slVals.reduce((a, b) => a + b, 0) / slVals.length : 0;
+            hourly.forEach(h => {
+                h.tideFt = h.seaLevelRaw != null ? h.seaLevelRaw - slMean : null;
+            });
+
+            state.liveData = {
+                timezone: fJson.timezone || 'UTC',
+                model: selectedModel,
+                hourly,
+                hasMarine: hourly.some(h => h.waveFt != null),
+                hasTide: slVals.length > 0,
+                fetchedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            };
+
+            if (!state.liveData.hasMarine) {
+                showBanner('Inland or unsupported point: Marine wave/tide grid unavailable. Wind, pressure & squall risk are live.', 'warn');
+            }
+
+            renderAll();
+            initOrUpdateRadar(lat, lon, name);
+        }
+
+        // ============================================================
+        // 5. ANALYSIS LOGIC
+        // ============================================================
+        function analyze24h(hourly) {
+            const cur = hourly[0];
+            const maxWind = Math.max(...hourly.map(h => h.wind));
+            const maxGust = Math.max(...hourly.map(h => h.gust));
+            const avgWind = hourly.reduce((s, h) => s + h.wind, 0) / hourly.length;
+            const waves = hourly.filter(h => h.waveFt != null).map(h => h.waveFt);
+            const maxWaveFt = waves.length ? Math.max(...waves) : 0;
+            const periods = hourly.filter(h => h.wavePeriod != null).map(h => h.wavePeriod);
+            const avgPeriod = periods.length ? periods.reduce((a, b) => a + b, 0) / periods.length : null;
+            const maxRain = Math.max(...hourly.map(h => h.rainProb));
+
+            let bestStart = 0, bestScore = Infinity;
+            for (let i = 0; i <= Math.max(0, hourly.length - 3); i++) {
+                const seg = hourly.slice(i, i + 3);
+                const score = seg.reduce((s, x) => s + x.wind * 0.7 + x.gust * 0.3 + x.rainProb * 0.08, 0);
+                if (score < bestScore) { bestScore = score; bestStart = i; }
+            }
+            const bestWindow = `${hourly[bestStart].label} – ${hourly[Math.min(hourly.length - 1, bestStart + 3)].label}`;
+
+            const firstDir = hourly[0].dir;
+            let shiftDeg = 0, shiftDir = firstDir;
+            hourly.forEach(h => {
+                const d = angleDiff(h.dir, firstDir);
+                if (d > shiftDeg) { shiftDeg = d; shiftDir = h.dir; }
+            });
+
+            let highIdx = 0, lowIdx = 0, minCurrentIdx = 0, hasTide = false;
+            let maxTideFt = -999, minTideFt = 999, minCur = 999;
+            hourly.forEach((h, i) => {
+                if (h.tideFt != null) {
+                    hasTide = true;
+                    if (h.tideFt > maxTideFt) { maxTideFt = h.tideFt; highIdx = i; }
+                    if (h.tideFt < minTideFt) { minTideFt = h.tideFt; lowIdx = i; }
+                }
+                if (h.currentKt != null && h.currentKt < minCur) { minCur = h.currentKt; minCurrentIdx = i; }
+            });
+
+            const tidePhase = (hasTide && hourly.length > 1)
+                ? ((hourly[1].tideFt ?? 0) >= (hourly[0].tideFt ?? 0) ? 'Flooding (Rising)' : 'Ebbing (Falling)')
+                : 'Flat / Unavailable';
+
+            let chopStatus = 'go', chopLabel = 'Aligned / Calm';
+            let chopDetail = 'Wind and current are mild or aligned; minimal tide-induced chop.';
+            // Open-Meteo wind_direction is FROM; ocean_current_direction is TO.
+            // Opposing wind-against-tide occurs when both angles are close (<= 60°).
+            const opposesNow = (cur.currentDir != null && cur.currentKt != null && cur.currentKt >= 0.4)
+                ? angleDiff(cur.dir, cur.currentDir) <= 60 : false;
+            if (opposesNow && cur.wind >= 12 && cur.currentKt >= 1.0) {
+                chopStatus = 'nogo'; chopLabel = 'Steep Wind-vs-Tide Chop';
+                chopDetail = `Current (${cur.currentKt.toFixed(1)} kt) opposes ${cur.wind.toFixed(0)} kt wind — expect short, wet chop.`;
+            } else if (opposesNow && cur.wind >= 8) {
+                chopStatus = 'caution'; chopLabel = 'Moderate Opposition Chop';
+                chopDetail = `Wind blowing against ${cur.currentKt.toFixed(1)} kt current may steepen waves.`;
+            }
+
+            const tideSwing = hasTide ? Math.max(0, maxTideFt - minTideFt) : 0;
+            const safeDepth = state.draft + tideSwing + 2.0;
+
+            const next6 = hourly.slice(0, Math.min(6, hourly.length));
+            const peakCAPE = Math.max(0, ...next6.map(h => h.cape ?? 0));
+            const maxGustSpread6h = Math.max(0, ...next6.map(h => (h.gust ?? h.wind) - h.wind));
+            const peakPrecip6h = Math.max(0, ...next6.map(h => h.rainProb ?? 0));
+            let shift6h = 0;
+            next6.forEach(h => {
+                const d = angleDiff(h.dir, next6[0].dir);
+                if (d > shift6h) shift6h = d;
+            });
+
+            const nwsSquallAlerts = state.nwsAlerts.filter(a => {
+                const ev = (a.event || '').toLowerCase();
+                return ev.includes('special marine warning') || ev.includes('marine weather statement') || ev.includes('severe thunderstorm warning');
+            });
+
+            let squallLevel = 'go', squallLabel = 'Low Squall Risk', squallReasons = [];
+            if (nwsSquallAlerts.length > 0) {
+                squallLevel = 'nogo'; squallLabel = 'ACTIVE WARNING';
+                squallReasons.push(`NWS: ${nwsSquallAlerts[0].event}`);
+            }
+            if (maxGustSpread6h >= 12 || peakCAPE >= 1000) {
+                if (squallLevel !== 'nogo') squallLevel = 'nogo';
+                if (squallLabel === 'Low Squall Risk') squallLabel = 'Squall Warning';
+            } else if (maxGustSpread6h >= 10 || peakCAPE >= 500 || (peakPrecip6h >= 40 && shift6h >= 25)) {
+                if (squallLevel === 'go') { squallLevel = 'caution'; squallLabel = 'Squall Watch'; }
+            }
+            if (maxGustSpread6h >= 10) squallReasons.push(`Gust spread ${maxGustSpread6h.toFixed(0)} kt`);
+            if (peakCAPE >= 500) squallReasons.push(`CAPE ${Math.round(peakCAPE)} J/kg`);
+            if (peakPrecip6h >= 40 && shift6h >= 25) squallReasons.push(`Precip ${peakPrecip6h}% + ${Math.round(shift6h)}° shift`);
+            if (!squallReasons.length) squallReasons.push('Stable airmass over next 6 hrs');
+
+            const pNow = hourly[0]?.pressure ?? 1013;
+            const p3h = hourly[Math.min(3, hourly.length - 1)]?.pressure ?? pNow;
+            const pDelta3h = p3h - pNow;
+            const pMin24 = Math.min(...hourly.map(h => h.pressure ?? 1013));
+            const pMax24 = Math.max(...hourly.map(h => h.pressure ?? 1013));
+            let pStatus = 'go', pLabel = 'Steady', pTakeaway = 'Barometer is steady — expect consistent weather over the next few hours.';
+            if (pDelta3h <= -3.0) {
+                pStatus = 'nogo'; pLabel = 'Falling Rapidly';
+                pTakeaway = 'Sharp 3-hour drop signals an approaching front or squall line. Reef early and double-check anchor scope.';
+            } else if (pDelta3h <= -1.5) {
+                pStatus = 'caution'; pLabel = 'Falling Slowly';
+                pTakeaway = 'Gradual pressure fall suggests an approaching trough — watch for building clouds and freshening wind.';
+            } else if (pDelta3h >= 3.0) {
+                pStatus = 'caution'; pLabel = 'Rising Rapidly';
+                pTakeaway = 'Rapidly rising pressure indicates post-frontal clearing — often brisk and gusty before settling.';
+            }
+
+            const windShifts = [];
+            for (let i = 0; i < hourly.length - 1; i++) {
+                const d1 = signedAngleDiff(hourly[i].dir, hourly[i + 1].dir);
+                const d2 = (i + 2 < hourly.length) ? signedAngleDiff(hourly[i].dir, hourly[i + 2].dir) : 0;
+                const use2h = Math.abs(d2) > Math.abs(d1) && Math.abs(d1) < 35;
+                const delta = use2h ? d2 : d1;
+                if (Math.abs(delta) >= 35) {
+                    const target = use2h ? hourly[i + 2] : hourly[i + 1];
+                    const isVeering = delta > 0;
+                    const last = windShifts[windShifts.length - 1];
+                    if (!last || (i - last.idx >= 2)) {
+                        windShifts.push({
+                            idx: i, time: target.label,
+                            fromDir: Math.round(hourly[i].dir), toDir: Math.round(target.dir),
+                            fromCompass: degToCompass(hourly[i].dir), toCompass: degToCompass(target.dir),
+                            delta: Math.round(delta),
+                            type: isVeering ? 'Veering' : 'Backing',
+                            window: use2h ? '2h' : '1h',
+                            impact: isVeering
+                                ? 'Clockwise shift (typical front passage) — prepare to tack/gybe and check swing circle.'
+                                : 'Counter-clockwise shift (low/trough approaching) — watch for building chop and anchorage fetch.'
+                        });
+                    }
+                }
+            }
+
+            return {
+                cur, maxWind, maxGust, avgWind, maxWaveFt, avgPeriod, maxRain,
+                bestWindow, shiftDeg: Math.round(shiftDeg), firstDir, shiftDir,
+                hasTide, highTime: hourly[highIdx]?.label, highFt: maxTideFt,
+                lowTime: hourly[lowIdx]?.label, lowFt: minTideFt,
+                slackTime: hourly[minCurrentIdx]?.label,
+                tidePhase, chopStatus, chopLabel, chopDetail, tideSwing, safeDepth,
+                peakCAPE, maxGustSpread6h, peakPrecip6h, nwsSquallAlerts,
+                squallLevel, squallLabel, squallReasons,
+                pNow, p3h, pDelta3h, pMin24, pMax24, pStatus, pLabel, pTakeaway,
+                windShifts
+            };
+        }
+
+        function evaluateStatus(stats) {
+            let status = 'go', label = 'GO — Ideal Conditions', summary = '';
+            if (stats.maxWind > state.maxWind + 3 || stats.maxGust > state.maxWind + 10) {
+                status = 'nogo'; label = 'NO-GO — Stay Sheltered';
+                summary = `Peak wind (${stats.maxWind.toFixed(0)} kt, gusts ${stats.maxGust.toFixed(0)} kt${state.liveData.hasMarine ? `, waves ${stats.maxWaveFt.toFixed(1)} ft` : ''}) exceeds your comfortable limit of ${state.maxWind} kt. Hold in port or seek a sheltered anchorage.`;
+            } else if (stats.maxWind > state.maxWind - 3 || stats.maxGust > state.maxWind || stats.maxRain >= 60) {
+                status = 'caution'; label = 'CAUTION — Reef Early';
+                summary = `Sailable with caution: peaks hit ${stats.maxWind.toFixed(0)} kt (gusts ${stats.maxGust.toFixed(0)} kt)${state.liveData.hasMarine ? ` and ${stats.maxWaveFt.toFixed(1)} ft seas` : ''}. Target the ${stats.bestWindow} window and tuck a reef in early.`;
+            } else {
+                status = 'go'; label = 'GO — Smooth Sailing';
+                summary = `Comfortable 24-hour outlook at ${state.location.name}. Winds peak near ${stats.maxWind.toFixed(0)} kt, well inside your ${state.maxWind} kt limit.`;
+            }
+            return { status, label, summary };
+        }
+
+        // ============================================================
+        // 6. RENDERING
+        // ============================================================
+        function renderAll() {
+            if (!state.liveData) return;
+            const d = state.liveData;
+            const stats = analyze24h(d.hourly);
+            const ev = evaluateStatus(stats);
+
+            document.getElementById('header-status-desktop').innerHTML = getBadgeHTML(ev.status, ev.label);
+            document.getElementById('header-status-mobile').innerHTML = getBadgeHTML(ev.status, ev.status.toUpperCase());
+
+            // Boat buttons
+            document.querySelectorAll('.boat-btn').forEach(btn => {
+                btn.classList.remove('border-teal-600', 'bg-teal-50/70', 'text-navy-900', 'shadow-sm');
+                btn.classList.add('border-slate-200', 'bg-white', 'text-slate-700');
+            });
+            const activeBoat = document.getElementById(`boat-${state.boatId}`);
+            if (activeBoat) {
+                activeBoat.classList.remove('border-slate-200', 'bg-white', 'text-slate-700');
+                activeBoat.classList.add('border-teal-600', 'bg-teal-50/70', 'text-navy-900', 'shadow-sm');
+            }
+
+            // Quick metrics
+            document.getElementById('quick-metrics').innerHTML = `
+                <div class="bg-slate-50 rounded-xl p-2 text-center border border-slate-100">
+                    <div class="text-[10px] font-semibold uppercase text-slate-400">Wind</div>
+                    <div class="text-sm font-extrabold text-slate-900">${degToCompass(stats.cur.dir)} ${stats.cur.wind.toFixed(0)}<span class="text-[10px] font-semibold text-slate-500"> /${stats.cur.gust.toFixed(0)}</span></div>
+                </div>
+                <div class="bg-slate-50 rounded-xl p-2 text-center border border-slate-100">
+                    <div class="text-[10px] font-semibold uppercase text-slate-400">Waves</div>
+                    <div class="text-sm font-extrabold text-slate-900">${stats.cur.waveFt != null ? `${stats.cur.waveFt.toFixed(1)} ft` : '—'}</div>
+                </div>
+                <div class="bg-slate-50 rounded-xl p-2 text-center border border-slate-100">
+                    <div class="text-[10px] font-semibold uppercase text-slate-400">Tide</div>
+                    <div class="text-xs font-extrabold text-tide-700 pt-0.5">${stats.tidePhase.split(' ')[0]}</div>
+                </div>
+            `;
+
+            // Squall Alert Banner
+            const sqBanner = document.getElementById('squall-alert-banner');
+            if (stats.nwsSquallAlerts.length > 0) {
+                const a = stats.nwsSquallAlerts[0];
+                const exp = a.expires ? new Date(a.expires).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Until cancelled';
+                sqBanner.className = 'rounded-2xl shadow-md border-2 border-rose-400 bg-rose-50 text-rose-950 p-4 sm:p-5 fade-in';
+                sqBanner.innerHTML = `<div class="flex flex-col sm:flex-row sm:items-start gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 animate-pulse"><i data-lucide="zap" class="w-5 h-5"></i></div>
+                    <div class="flex-1">
+                        <div class="flex flex-wrap items-center justify-between gap-2"><span class="text-xs font-extrabold uppercase tracking-wider text-rose-700">${a.event}</span><span class="text-[11px] font-bold bg-rose-200/80 text-rose-900 px-2.5 py-0.5 rounded-full">Expires ${exp}</span></div>
+                        <p class="text-sm font-semibold mt-1">${a.headline}</p>
+                    </div>
+                </div>`;
+                sqBanner.classList.remove('hidden');
+            } else if (stats.squallLevel !== 'go') {
+                const isHigh = stats.squallLevel === 'nogo';
+                sqBanner.className = `rounded-2xl shadow-sm border-2 p-4 sm:p-5 fade-in ${isHigh ? 'border-rose-300 bg-rose-50 text-rose-950' : 'border-amber-300 bg-amber-50 text-amber-950'}`;
+                sqBanner.innerHTML = `<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-xl ${isHigh ? 'bg-rose-600' : 'bg-amber-500'} text-white flex items-center justify-center shrink-0"><i data-lucide="cloud-lightning" class="w-5 h-5"></i></div>
+                        <div><div class="text-xs font-extrabold uppercase tracking-wider">${stats.squallLabel} (Next 6 Hours)</div><div class="text-xs font-semibold opacity-90 mt-0.5">${stats.squallReasons.join(' • ')}</div></div>
+                    </div>
+                    ${getBadgeHTML(stats.squallLevel, stats.squallLabel)}
+                </div>`;
+                sqBanner.classList.remove('hidden');
+            } else {
+                sqBanner.classList.add('hidden');
+            }
+
+            document.getElementById('squall-status-badge').innerHTML = getBadgeHTML(stats.squallLevel, stats.squallLabel);
+            document.getElementById('squall-metrics-strip').innerHTML = `
+                <span class="font-bold text-teal-300">6h Squall Check:</span>
+                <span>CAPE <strong class="text-white">${Math.round(stats.peakCAPE)} J/kg</strong></span>
+                <span>Gust Spread <strong class="text-amber-300">${stats.maxGustSpread6h.toFixed(0)} kt</strong></span>
+                <span>Precip <strong class="text-sky-300">${stats.peakPrecip6h}%</strong></span>
+            `;
+
+            // Bottom Line Card
+            const themes = { go: 'bg-emerald-50/80 border-emerald-200 text-emerald-950', caution: 'bg-amber-50/80 border-amber-200 text-amber-950', nogo: 'bg-rose-50/80 border-rose-200 text-rose-950' };
+            const icons = { go: 'check-circle-2', caution: 'alert-circle', nogo: 'octagon-alert' };
+            const iconColors = { go: 'text-emerald-600', caution: 'text-amber-600', nogo: 'text-rose-600' };
+            const bl = document.getElementById('bottom-line-card');
+            bl.className = `rounded-2xl shadow-sm border p-5 sm:p-6 ${themes[ev.status]}`;
+            bl.innerHTML = `<div class="flex flex-col sm:flex-row sm:items-start gap-4">
+                <div class="w-11 h-11 rounded-2xl bg-white shadow-sm flex items-center justify-center shrink-0"><i data-lucide="${icons[ev.status]}" class="w-6 h-6 ${iconColors[ev.status]}"></i></div>
+                <div class="flex-1">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                        <span class="text-xs font-extrabold uppercase tracking-wider opacity-75">The Bottom Line &bull; ${state.location.name}</span>
+                        ${getBadgeHTML(ev.status, ev.label)}
+                    </div>
+                    <p class="text-sm sm:text-base font-medium leading-relaxed">${ev.summary}</p>
+                    <div class="mt-2 text-xs font-bold opacity-80">Best Sailing Window: ${stats.bestWindow} &bull; Updated ${d.fetchedAt} (${d.timezone})</div>
+                </div>
+            </div>`;
+
+            // Tide at the Helm
+            document.getElementById('tide-chop-badge').innerHTML = getBadgeHTML(stats.chopStatus, stats.chopLabel);
+            document.getElementById('tide-metrics-grid').innerHTML = `
+                <div class="p-3 rounded-xl bg-sky-50 border border-sky-200/80">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-tide-700">Phase &amp; High / Low</div>
+                    <div class="text-xs font-bold text-slate-900 mt-0.5">${stats.tidePhase}</div>
+                    <div class="text-[11px] text-slate-600 mt-0.5">${stats.hasTide ? `High: ${stats.highTime} (${stats.highFt >= 0 ? '+' : ''}${stats.highFt.toFixed(1)} ft) &bull; Low: ${stats.lowTime} (${stats.lowFt.toFixed(1)} ft)` : 'Tide grid unavailable'}</div>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Wind-vs-Current Chop</div>
+                    <div class="text-xs font-bold text-slate-900 mt-0.5">${stats.chopLabel}</div>
+                    <div class="text-[11px] text-slate-500 mt-0.5">${stats.chopDetail}</div>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Draft Clearance Note</div>
+                    <div class="text-xs font-bold text-slate-900 mt-0.5">Verify &ge; ${stats.safeDepth.toFixed(1)} ft at low water</div>
+                    <div class="text-[11px] text-slate-500 mt-0.5">Draft ${state.draft.toFixed(1)} ft + ${stats.tideSwing.toFixed(1)} ft swing + 2.0 ft buffer</div>
+                </div>
+            `;
+
+            // Barometric Pressure
+            document.getElementById('pressure-status-badge').innerHTML = getBadgeHTML(stats.pStatus, stats.pLabel);
+            document.getElementById('pressure-metrics').innerHTML = `
+                <div class="bg-slate-50 rounded-xl p-2.5 text-center border border-slate-200/70">
+                    <div class="text-[10px] font-bold uppercase text-slate-400">Current</div>
+                    <div class="text-sm font-extrabold text-slate-900">${stats.pNow.toFixed(1)} <span class="text-[10px] font-semibold text-slate-500">hPa</span></div>
+                </div>
+                <div class="bg-slate-50 rounded-xl p-2.5 text-center border border-slate-200/70">
+                    <div class="text-[10px] font-bold uppercase text-slate-400">3h Trend</div>
+                    <div class="text-sm font-extrabold ${stats.pDelta3h <= -1.5 ? 'text-rose-700' : stats.pDelta3h >= 3.0 ? 'text-amber-700' : 'text-emerald-700'}">${stats.pDelta3h >= 0 ? '+' : ''}${stats.pDelta3h.toFixed(1)} <span class="text-[10px] font-semibold">hPa</span></div>
+                </div>
+                <div class="bg-slate-50 rounded-xl p-2.5 text-center border border-slate-200/70">
+                    <div class="text-[10px] font-bold uppercase text-slate-400">24h Range</div>
+                    <div class="text-xs font-extrabold text-slate-800 pt-0.5">${stats.pMin24.toFixed(0)}–${stats.pMax24.toFixed(0)}</div>
+                </div>
+            `;
+            document.getElementById('pressure-takeaway').textContent = stats.pTakeaway;
+
+            // Wind Shifts
+            const wsBadge = document.getElementById('wind-shift-badge');
+            const wsList = document.getElementById('wind-shifts-list');
+            if (stats.windShifts.length > 0) {
+                wsBadge.innerHTML = getBadgeHTML('caution', `${stats.windShifts.length} Shift${stats.windShifts.length > 1 ? 's' : ''}`);
+                wsList.innerHTML = stats.windShifts.map(s => `
+                    <div class="p-3 rounded-xl border ${s.type === 'Veering' ? 'bg-amber-50/70 border-amber-200' : 'bg-sky-50/70 border-sky-200'}">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-xs font-extrabold text-slate-900">${s.time} — ${s.fromCompass} (${s.fromDir}&deg;) &rarr; ${s.toCompass} (${s.toDir}&deg;)</span>
+                            <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${s.type === 'Veering' ? 'bg-amber-200/80 text-amber-900' : 'bg-sky-200/80 text-sky-900'}">${s.type} ${Math.abs(s.delta)}&deg; / ${s.window}</span>
+                        </div>
+                        <p class="text-[11px] text-slate-700 mt-1">${s.impact}</p>
+                    </div>
+                `).join('');
+            } else {
+                wsBadge.innerHTML = getBadgeHTML('go', 'Steady Direction');
+                wsList.innerHTML = `<div class="p-4 rounded-xl bg-emerald-50/60 border border-emerald-200 text-xs text-emerald-900 font-medium">No sharp wind shifts (&ge;35&deg; within 1–2 hours) forecast over the next 24 hours.</div>`;
+            }
+
+            // Anchorage Check
+            let ancLevel = 'go', ancLabel = 'Calm / Protected';
+            if (stats.maxGust >= 24 || stats.maxWaveFt >= 4.0) { ancLevel = 'nogo'; ancLabel = 'High Chop Risk'; }
+            else if (stats.maxGust >= 17 || stats.maxWaveFt >= 2.5 || stats.shiftDeg >= 90) { ancLevel = 'caution'; ancLabel = 'Moderate Swing/Chop'; }
+            document.getElementById('anchorage-title').textContent = `24h Anchorage Check — ${state.location.name}`;
+            document.getElementById('anchorage-badge').innerHTML = getBadgeHTML(ancLevel, ancLabel);
+            document.getElementById('anchorage-grid').innerHTML = `
+                <div class="bg-slate-50 rounded-xl p-3.5 border border-slate-200/70">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">24h Wind Shift Range</div>
+                    <div class="text-sm font-bold text-slate-900 mt-1">${degToCompass(stats.firstDir)} &rarr; ${degToCompass(stats.shiftDir)} (${stats.shiftDeg}&deg;)</div>
+                </div>
+                <div class="bg-slate-50 rounded-xl p-3.5 border border-slate-200/70">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Peak Gust &amp; Wave</div>
+                    <div class="text-sm font-bold text-slate-900 mt-1">${stats.maxGust.toFixed(0)} kt &bull; ${d.hasMarine ? `${stats.maxWaveFt.toFixed(1)} ft` : 'Inland'}</div>
+                </div>
+                <div class="bg-slate-50 rounded-xl p-3.5 border border-slate-200/70">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Recommended Scope</div>
+                    <div class="text-sm font-bold text-slate-900 mt-1">${ancLevel === 'nogo' ? '7:1 Scope + Snubber' : ancLevel === 'caution' ? '5:1–7:1 Scope' : '5:1 Scope'}</div>
+                </div>
+            `;
+
+            // Forecast Lab Table
+            document.getElementById('table-tz-badge').textContent = d.timezone;
+            document.getElementById('hourly-table-body').innerHTML = d.hourly.map(h => `
+                <tr class="hover:bg-slate-50">
+                    <td class="py-2 px-2.5 font-mono font-bold text-navy-900">${h.label}</td>
+                    <td class="py-2 px-2.5 font-semibold text-teal-700">${h.wind.toFixed(0)} kt</td>
+                    <td class="py-2 px-2.5 font-semibold text-amber-600">${h.gust.toFixed(0)} kt</td>
+                    <td class="py-2 px-2.5 text-slate-700">${degToCompass(h.dir)} (${Math.round(h.dir)}&deg;)</td>
+                    <td class="py-2 px-2.5 text-slate-800">${h.waveFt != null ? `${h.waveFt.toFixed(1)} ft / ${h.wavePeriod ? h.wavePeriod.toFixed(0) + 's' : '—'}` : '—'}</td>
+                    <td class="py-2 px-2.5 font-mono text-slate-600">${h.pressure.toFixed(1)}</td>
+                    <td class="py-2 px-2.5 font-mono text-slate-600">${Math.round(h.cape || 0)}</td>
+                </tr>
+            `).join('');
+
+            // Raw NWS Panel
+            const rawPanel = document.getElementById('raw-nws-panel');
+            if (state.nwsAlerts.length) {
+                rawPanel.innerHTML = state.nwsAlerts.map(a => `
+                    <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 space-y-1">
+                        <div class="font-bold text-rose-900">${a.event} (${a.severity})</div>
+                        <div class="text-rose-800 font-medium">${a.headline}</div>
+                        <pre class="text-[10px] text-rose-900/80 whitespace-pre-wrap font-mono bg-white/60 p-2 rounded-lg mt-1">${a.description.slice(0, 600)}</pre>
+                    </div>
+                `).join('');
+            } else {
+                rawPanel.innerHTML = `<div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-600">${state.inUSWaters ? 'No active NWS marine/weather alerts for these coordinates.' : 'Location is outside US NWS coverage.'}</div>`;
+            }
+
+            if (window.lucide) lucide.createIcons();
+
+            if (state.tab === 'briefing') {
+                requestAnimationFrame(() => {
+                    drawTideChart(d.hourly);
+                    drawPressureChart(d.hourly);
+                });
+                if (state.radarMap) setTimeout(() => state.radarMap.invalidateSize(), 150);
+            } else if (state.tab === 'lab') {
+                requestAnimationFrame(() => drawHourlyChart(d.hourly));
+            } else if (state.tab === 'route' && state.routeResult) {
+                requestAnimationFrame(() => drawRouteCanvas(state.routeResult));
+            }
+        }
+
+        // ============================================================
+        // 7. LIVE 2-HOUR RAINVIEWER RADAR (LEAFLET)
+        // ============================================================
+        async function initOrUpdateRadar(lat, lon, label) {
+            if (typeof L === 'undefined') return;
+            try {
+                if (!state.radarMap) {
+                    state.radarMap = L.map('radar-map', { center: [lat, lon], zoom: 6, minZoom: 3, maxZoom: 7 });
+                    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                        attribution: '&copy; OpenStreetMap contributors',
+                        maxZoom: 18,
+                        zIndex: 1
+                    }).addTo(state.radarMap);
+                    state.radarMarker = L.circleMarker([lat, lon], {
+                        radius: 7, fillColor: '#0d9488', color: '#ffffff', weight: 2.5, fillOpacity: 1
+                    }).addTo(state.radarMap).bindPopup(label);
+                } else {
+                    state.radarMap.setView([lat, lon], Math.min(7, state.radarMap.getZoom()));
+                    state.radarMarker.setLatLng([lat, lon]).bindPopup(label);
+                }
+
+                const rv = await fetchJsonSafe('https://api.rainviewer.com/public/weather-maps.json');
+                state.radarHost = rv.host || 'https://tilecache.rainviewer.com';
+                state.radarFrames = (rv.radar && Array.isArray(rv.radar.past)) ? rv.radar.past : [];
+
+                state.radarLayers.forEach(l => state.radarMap.removeLayer(l));
+                state.radarLayers = [];
+                state.radarFrames.forEach(frame => {
+                    const layer = L.tileLayer(`${state.radarHost}${frame.path}/256/{z}/{x}/{y}/2/1_1.png`, {
+                        opacity: 0, maxZoom: 7, maxNativeZoom: 7, tileSize: 256
+                    });
+                    layer.addTo(state.radarMap);
+                    state.radarLayers.push(layer);
+                });
+
+                const scrub = document.getElementById('radar-scrubber');
+                if (state.radarFrames.length > 0) {
+                    scrub.max = state.radarFrames.length - 1;
+                    state.radarIdx = state.radarFrames.length - 1;
+                    scrub.value = state.radarIdx;
+                    showRadarFrame(state.radarIdx);
+                } else {
+                    document.getElementById('radar-timestamp').textContent = 'No radar frames';
+                }
+            } catch (_) {
+                const ts = document.getElementById('radar-timestamp');
+                if (ts) ts.textContent = 'Radar unavailable';
+            }
+        }
+
+        function showRadarFrame(idx) {
+            if (!state.radarLayers.length) return;
+            state.radarIdx = Math.max(0, Math.min(state.radarLayers.length - 1, Number(idx)));
+            state.radarLayers.forEach((l, i) => l.setOpacity(i === state.radarIdx ? 0.65 : 0));
+            const frame = state.radarFrames[state.radarIdx];
+            if (frame) {
+                const t = new Date(frame.time * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                document.getElementById('radar-timestamp').textContent = `Observed ${t}`;
+            }
+            document.getElementById('radar-scrubber').value = state.radarIdx;
+        }
+
+        function scrubRadarFrame(val) {
+            if (state.radarPlaying) toggleRadarPlay();
+            showRadarFrame(val);
+        }
+
+        function toggleRadarPlay() {
+            const btnText = document.getElementById('radar-play-text');
+            const btnIcon = document.getElementById('radar-play-icon');
+            if (state.radarPlaying) {
+                clearInterval(state.radarTimer);
+                state.radarPlaying = false;
+                btnText.textContent = 'Play';
+                btnIcon.setAttribute('data-lucide', 'play');
+                if (window.lucide) lucide.createIcons();
+            } else {
+                if (!state.radarFrames.length) return;
+                state.radarPlaying = true;
+                btnText.textContent = 'Pause';
+                btnIcon.setAttribute('data-lucide', 'pause');
+                if (window.lucide) lucide.createIcons();
+                state.radarTimer = setInterval(() => {
+                    showRadarFrame((state.radarIdx + 1) % state.radarFrames.length);
+                }, 700);
+            }
+        }
+
+        // ============================================================
+        // 8. ROUTE WEATHER (PASSAGE MODE)
+        // ============================================================
+        function applyRoutePreset(key) {
+            const p = ROUTE_PRESETS[key];
+            if (!p) return;
+            state.location = p.start;
+            state.destLocation = p.dest;
+            document.getElementById('location-search-input').value = p.start.name;
+            document.getElementById('dest-search-input').value = p.dest.name;
+            document.getElementById('route-speed-input').value = state.cruiseSpeed.toFixed(1);
+            loadLocationData();
+            calculatePassageRoute();
+        }
+
+        async function calculatePassageRoute() {
+            if (!state.destLocation) {
+                const destText = document.getElementById('dest-search-input').value.trim();
+                if (destText) {
+                    const found = await searchLocations('dest', true);
+                    if (!found) {
+                        showBanner(`Could not find destination "${destText}". Try just the city name (e.g., Annapolis).`, 'warn');
+                        return;
+                    }
+                } else {
+                    showBanner('Enter a Destination port first (or tap a Quick Route preset).', 'warn');
+                    return;
+                }
+            }
+            const speed = Math.max(2.0, Number(document.getElementById('route-speed-input').value) || state.cruiseSpeed);
+            const depInput = document.getElementById('route-departure').value;
+            const depDate = depInput ? new Date(depInput) : new Date();
+
+            const start = state.location;
+            const dest = state.destLocation;
+            const totalNM = haversineNM(start.lat, start.lon, dest.lat, dest.lon);
+            const bearing = calcBearing(start.lat, start.lon, dest.lat, dest.lon);
+            const totalHours = totalNM / speed;
+
+            const wps = [];
+            for (let i = 0; i < 5; i++) {
+                const f = i / 4;
+                const lat = start.lat + (dest.lat - start.lat) * f;
+                const lon = start.lon + (dest.lon - start.lon) * f;
+                const distFromStart = totalNM * f;
+                const etaDate = new Date(depDate.getTime() + (distFromStart / speed) * 3600000);
+                wps.push({
+                    idx: i,
+                    label: i === 0 ? `Start: ${start.name.split(',')[0]}` : i === 4 ? `Dest: ${dest.name.split(',')[0]}` : `Waypoint ${i}`,
+                    lat, lon, distNM: distFromStart, remNM: Math.max(0, totalNM - distFromStart), etaDate
+                });
+            }
+
+            document.getElementById('route-empty').classList.add('hidden');
+            document.getElementById('route-results').classList.add('hidden');
+            document.getElementById('route-loading').classList.remove('hidden');
+
+            try {
+                const lats = wps.map(w => w.lat.toFixed(4)).join(',');
+                const lons = wps.map(w => w.lon.toFixed(4)).join(',');
+                const fUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl&wind_speed_unit=kn&forecast_days=3&timezone=auto`;
+                const mUrl = `https://marine-api.open-meteo.com/v1/marine?latitude=${lats}&longitude=${lons}&hourly=wave_height,wave_period,wave_direction,ocean_current_velocity,ocean_current_direction&length_unit=imperial&forecast_days=3&timezone=auto`;
+
+                const [fSet, mSet] = await Promise.allSettled([fetchJsonSafe(fUrl), fetchJsonSafe(mUrl)]);
+                if (fSet.status !== 'fulfilled') throw new Error(fSet.reason.message || 'Forecast failed');
+
+                const fRaw = fSet.value;
+                const mRaw = mSet.status === 'fulfilled' ? mSet.value : null;
+                const fArr = Array.isArray(fRaw) ? fRaw : [fRaw];
+                const mArr = mRaw ? (Array.isArray(mRaw) ? mRaw : [mRaw]) : [];
+
+                let worstStatus = 'go';
+                const legs = wps.map((w, i) => {
+                    const fd = fArr[i] || fArr[0];
+                    const md = mArr[i] || mArr[0] || null;
+                    // Format ETA as local YYYY-MM-DDTHH to match Open-Meteo timezone=auto
+                    const localEta = new Date(w.etaDate.getTime() - w.etaDate.getTimezoneOffset() * 60000);
+                    const isoHour = localEta.toISOString().slice(0, 13);
+                    let hIdx = fd.hourly.time.findIndex(t => t.slice(0, 13) >= isoHour);
+                    if (hIdx < 0) hIdx = 0;
+
+                    const wind = fd.hourly.wind_speed_10m?.[hIdx] ?? 0;
+                    const gust = fd.hourly.wind_gusts_10m?.[hIdx] ?? wind;
+                    const dir = fd.hourly.wind_direction_10m?.[hIdx] ?? 0;
+                    const pressure = fd.hourly.pressure_msl?.[hIdx] ?? null;
+                    const waveFt = md?.hourly?.wave_height?.[hIdx] ?? null;
+                    const period = md?.hourly?.wave_period?.[hIdx] ?? null;
+                    const waveDir = md?.hourly?.wave_direction?.[hIdx] ?? null;
+                    const curKt = md?.hourly?.ocean_current_velocity?.[hIdx] != null ? md.hourly.ocean_current_velocity[hIdx] * 0.539957 : null;
+                    const curDir = md?.hourly?.ocean_current_direction?.[hIdx] ?? null;
+
+                    const twa = trueWindAngleLabel(bearing, dir);
+                    const waveAng = waveAngleLabel(bearing, waveDir);
+                    const waveComf = waveComfortLabel(waveFt, period);
+
+                    let curImpact = 'Neutral';
+                    if (curKt != null && curDir != null && curKt >= 0.3) {
+                        const diff = angleDiff(bearing, curDir);
+                        curImpact = diff <= 70 ? `Favorable (+${curKt.toFixed(1)} kt)` : diff >= 110 ? `Foul (-${curKt.toFixed(1)} kt)` : `Cross (${curKt.toFixed(1)} kt)`;
+                    }
+
+                    // wind_direction is FROM; ocean_current_direction is TO -> opposing when <= 60°
+                    const opposesCur = (curDir != null && curKt != null && curKt >= 0.4) ? angleDiff(dir, curDir) <= 60 : false;
+                    const legChopAlert = opposesCur && wind >= 10 && curKt >= 0.8;
+
+                    const seaStr = waveFt != null ? `${waveFt.toFixed(1)} ft${period ? ` at ${period.toFixed(0)}s` : ''} ${waveAng.label.toLowerCase()}` : 'sheltered water';
+                    let feelNote = 'balanced helm';
+                    if (legChopAlert) feelNote = 'expect steep wind-vs-current chop';
+                    else if (waveAng.label === 'Beam Sea' && waveFt >= 1.8) feelNote = 'expect moderate rolling';
+                    else if (waveAng.label === 'Head Sea' && waveFt >= 2.0) feelNote = 'expect pitching and spray';
+                    else if (waveAng.label === 'Following Sea') feelNote = 'smooth surfing/push';
+                    const takeaway = `${twa.label} in ${wind.toFixed(0)} kt ${degToCompass(dir)} with ${seaStr} — ${feelNote}; ${curImpact.toLowerCase()} current.`;
+
+                    let legStatus = 'go';
+                    if (wind > state.maxWind + 3) legStatus = 'nogo';
+                    else if (wind > state.maxWind - 3 || gust > state.maxWind || legChopAlert) legStatus = 'caution';
+                    if (legStatus === 'nogo') worstStatus = 'nogo';
+                    else if (legStatus === 'caution' && worstStatus === 'go') worstStatus = 'caution';
+
+                    return { ...w, wind, gust, dir, pressure, waveFt, period, waveDir, waveAng, waveComf, curKt, curDir, curImpact, legChopAlert, twa, takeaway, legStatus };
+                });
+
+                let worstWaveFt = 0, worstWaveLabel = 'Smooth';
+                let maxLegShift = 0, shiftText = 'Steady direction along route';
+                let maxPressureDrop = 0;
+                legs.forEach((l, idx) => {
+                    if (l.waveFt != null && l.waveFt > worstWaveFt) {
+                        worstWaveFt = l.waveFt;
+                        worstWaveLabel = `${l.waveFt.toFixed(1)} ft${l.period ? ` @${l.period.toFixed(0)}s` : ''} (${l.waveComf.label})`;
+                    }
+                    if (idx > 0) {
+                        const sd = signedAngleDiff(legs[idx - 1].dir, l.dir);
+                        if (Math.abs(sd) > Math.abs(maxLegShift)) {
+                            maxLegShift = sd;
+                            shiftText = `${sd >= 0 ? 'Veering' : 'Backing'} ${Math.abs(Math.round(sd))}° (${degToCompass(legs[idx - 1].dir)} → ${degToCompass(l.dir)})`;
+                        }
+                        if (l.pressure != null && legs[idx - 1].pressure != null) {
+                            const pd = l.pressure - legs[idx - 1].pressure;
+                            if (pd < maxPressureDrop) maxPressureDrop = pd;
+                        }
+                    }
+                });
+
+                state.routeResult = { start, dest, totalNM, bearing, totalHours, speed, worstStatus, legs, worstWaveLabel, shiftText, maxPressureDrop };
+                renderRouteResults();
+            } catch (err) {
+                document.getElementById('route-loading').classList.add('hidden');
+                document.getElementById('route-empty').classList.remove('hidden');
+                showBanner(`Route calculation failed: ${err.message}`, 'error');
+            }
+        }
+
+        function renderRouteResults() {
+            const r = state.routeResult;
+            if (!r) return;
+            document.getElementById('route-loading').classList.add('hidden');
+            document.getElementById('route-empty').classList.add('hidden');
+            document.getElementById('route-results').classList.remove('hidden');
+
+            const fmtDateTime = d => d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' • ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            const startStr = fmtDateTime(r.legs[0].etaDate);
+            const endStr = fmtDateTime(r.legs[r.legs.length - 1].etaDate);
+
+            const bannerThemes = { go: 'bg-emerald-50 border-emerald-200 text-emerald-950', caution: 'bg-amber-50 border-amber-200 text-amber-950', nogo: 'bg-rose-50 border-rose-200 text-rose-950' };
+            const ratingLabel = r.worstStatus === 'go' ? 'GO — Favorable Passage' : r.worstStatus === 'caution' ? 'CAUTION — Mixed Legs' : 'NO-GO — Heavy Weather Leg';
+
+            const banner = document.getElementById('route-summary-banner');
+            banner.className = `rounded-2xl shadow-sm border p-5 ${bannerThemes[r.worstStatus]}`;
+            banner.innerHTML = `<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <div class="text-xs font-extrabold uppercase tracking-wider opacity-75">${r.start.name.split(',')[0]} &rarr; ${r.dest.name.split(',')[0]}</div>
+                    <div class="text-lg font-extrabold mt-0.5">${r.totalNM.toFixed(1)} NM &bull; ${r.totalHours.toFixed(1)} hrs ETA &bull; Bearing ${Math.round(r.bearing)}&deg;T (${degToCompass(r.bearing)})</div>
+                    <div class="text-xs font-bold opacity-85 mt-1">${startStr} &rarr; ${endStr}</div>
+                    <div class="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-semibold opacity-90 mt-1.5">
+                        <span>Worst Sea: <strong>${r.worstWaveLabel}</strong></span>
+                        <span>Max Shift: <strong>${r.shiftText}</strong></span>
+                        <span>Pressure &Delta;: <strong>${r.maxPressureDrop < -0.1 ? `${r.maxPressureDrop.toFixed(1)} hPa drop` : 'Steady'}</strong></span>
+                    </div>
+                </div>
+                ${getBadgeHTML(r.worstStatus, ratingLabel)}
+            </div>`;
+
+            // Wave State Distribution (% of route)
+            const waveBuckets = [
+                { label: 'Calm / Flat (< 1.5 ft)', color: 'bg-emerald-500', count: 0 },
+                { label: 'Light Chop (1.5 – 3 ft)', color: 'bg-sky-500', count: 0 },
+                { label: 'Moderate (3 – 5 ft)', color: 'bg-amber-500', count: 0 },
+                { label: 'Heavy / Rough (5+ ft)', color: 'bg-rose-500', count: 0 }
+            ];
+            let marineCount = 0;
+            r.legs.forEach(l => {
+                if (l.waveFt == null || isNaN(l.waveFt)) return;
+                marineCount++;
+                if (l.waveFt < 1.5) waveBuckets[0].count++;
+                else if (l.waveFt < 3.0) waveBuckets[1].count++;
+                else if (l.waveFt < 5.0) waveBuckets[2].count++;
+                else waveBuckets[3].count++;
+            });
+
+            const distEl = document.getElementById('route-wave-distribution');
+            if (marineCount === 0) {
+                distEl.innerHTML = `<div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500">Wave grid unavailable (inland or sheltered route).</div>`;
+            } else {
+                distEl.innerHTML = waveBuckets.map(b => {
+                    const pct = Math.round((b.count / marineCount) * 100);
+                    return `
+                        <div class="space-y-1">
+                            <div class="flex justify-between text-xs font-semibold text-slate-700">
+                                <span>${b.label}</span>
+                                <span class="font-bold text-slate-900">${pct}%</span>
+                            </div>
+                            <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200/70">
+                                <div class="h-full ${b.color} rounded-full transition-all" style="width: ${pct}%"></div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            // Day-by-Day Passage Breakdown
+            const dayMap = {};
+            r.legs.forEach(l => {
+                const key = l.etaDate.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+                if (!dayMap[key]) dayMap[key] = [];
+                dayMap[key].push(l);
+            });
+            const dayEl = document.getElementById('route-day-breakdown');
+            dayEl.innerHTML = Object.entries(dayMap).map(([dayLabel, legs]) => {
+                const minW = Math.min(...legs.map(x => x.wind));
+                const maxW = Math.max(...legs.map(x => x.wind));
+                const maxG = Math.max(...legs.map(x => x.gust));
+                const wList = legs.filter(x => x.waveFt != null).map(x => x.waveFt);
+                const waveSummary = wList.length ? `${Math.min(...wList).toFixed(1)}–${Math.max(...wList).toFixed(1)} ft` : 'Sheltered';
+                const dayStatus = legs.some(x => x.legStatus === 'nogo') ? 'nogo' : legs.some(x => x.legStatus === 'caution') ? 'caution' : 'go';
+                return `
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <div class="text-xs font-extrabold text-slate-900">${dayLabel} <span class="text-[11px] font-medium text-slate-500">(${legs.length} waypoint${legs.length > 1 ? 's' : ''})</span></div>
+                            <div class="text-[11px] text-slate-600 mt-0.5">Wind: <strong>${minW.toFixed(0)}–${maxW.toFixed(0)} kt</strong> (gusts ${maxG.toFixed(0)} kt) &bull; Waves: <strong>${waveSummary}</strong></div>
+                        </div>
+                        ${getBadgeHTML(dayStatus, dayStatus === 'go' ? 'GO' : dayStatus === 'caution' ? 'CAUTION' : 'NO-GO')}
+                    </div>
+                `;
+            }).join('');
+
+            const dotColors = { go: 'bg-emerald-500', caution: 'bg-amber-500', nogo: 'bg-rose-500' };
+            document.getElementById('route-timeline').innerHTML = r.legs.map(l => `
+                <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div class="flex items-start gap-3">
+                            <span class="w-3 h-3 rounded-full mt-1 shrink-0 ${dotColors[l.legStatus]}"></span>
+                            <div>
+                                <div class="text-xs font-extrabold text-slate-900">${l.label} <span class="font-mono text-[10px] font-normal text-slate-400">(${l.lat.toFixed(2)}, ${l.lon.toFixed(2)})</span></div>
+                                <div class="text-[11px] text-slate-600 mt-0.5">ETA: <strong>${fmtDateTime(l.etaDate)}</strong> &bull; ${l.remNM.toFixed(1)} NM remaining${l.pressure != null ? ` &bull; ${l.pressure.toFixed(0)} hPa` : ''}</div>
+                                <div class="flex flex-wrap gap-1.5 mt-1.5">
+                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${l.twa.tone}">${l.twa.label} (${l.twa.angle}&deg;)</span>
+                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${l.waveAng.tone}">${l.waveAng.label}</span>
+                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${l.waveComf.status === 'nogo' ? 'bg-rose-50 text-rose-700 border-rose-200' : l.waveComf.status === 'caution' ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}">${l.waveComf.label}</span>
+                                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">Current: ${l.curImpact}</span>
+                                    ${l.legChopAlert ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300">Wind-vs-Current Chop</span>` : ''}
+                                </div>
+                            </div>
+                        </div>
+                        <div class="text-left sm:text-right text-xs font-semibold text-slate-800 shrink-0 pl-6 sm:pl-0">
+                            <div>${degToCompass(l.dir)} ${l.wind.toFixed(0)} / ${l.gust.toFixed(0)} kt</div>
+                            <div class="text-[11px] text-tide-700">${l.waveFt != null ? `${l.waveFt.toFixed(1)} ft${l.period ? ` @${l.period.toFixed(0)}s` : ''}` : 'Sheltered'}</div>
+                        </div>
+                    </div>
+                    <div class="pl-6 text-[11px] font-medium text-slate-700 bg-white/80 rounded-lg px-3 py-1.5 border border-slate-200/60">
+                        <span class="font-bold text-teal-700">Helm Takeaway:</span> ${l.takeaway}
+                    </div>
+                </div>
+            `).join('');
+
+            requestAnimationFrame(() => drawRouteCanvas(r));
+        }
+
+        // ============================================================
+        // 9. CANVAS CHARTS
+        // ============================================================
+        function drawTideChart(hourly) {
+            const canvas = document.getElementById('tide-chart');
+            if (!canvas) return;
+            const rect = canvas.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = rect.width * dpr; canvas.height = rect.height * dpr;
+            const ctx = canvas.getContext('2d');
+            ctx.scale(dpr, dpr);
+            const W = rect.width, H = rect.height;
+            ctx.clearRect(0, 0, W, H);
+
+            if (!hourly.some(h => h.tideFt != null)) {
+                ctx.fillStyle = '#64748b'; ctx.font = '12px Inter, sans-serif'; ctx.textAlign = 'center';
+                ctx.fillText('Tide sea-level grid unavailable for inland point', W / 2, H / 2);
+                return;
+            }
+            const pts = hourly.map((h, i) => ({ x: i, y: h.tideFt ?? 0, label: h.label }));
+            const pad = { top: 18, right: 16, bottom: 24, left: 38 };
+            const pW = W - pad.left - pad.right, pH = H - pad.top - pad.bottom;
+            const minY = Math.min(...pts.map(p => p.y)) - 0.3;
+            const maxY = Math.max(...pts.map(p => p.y)) + 0.3;
+            const xFor = i => pad.left + (i / Math.max(1, pts.length - 1)) * pW;
+            const yFor = v => pad.top + pH - ((v - minY) / Math.max(0.5, maxY - minY)) * pH;
+
+            const grad = ctx.createLinearGradient(0, pad.top, 0, H - pad.bottom);
+            grad.addColorStop(0, 'rgba(2, 132, 199, 0.35)');
+            grad.addColorStop(1, 'rgba(2, 132, 199, 0.03)');
+            ctx.beginPath();
+            pts.forEach((p, i) => { i === 0 ? ctx.moveTo(xFor(i), yFor(p.y)) : ctx.lineTo(xFor(i), yFor(p.y)); });
+            ctx.lineTo(xFor(pts.length - 1), H - pad.bottom);
+            ctx.lineTo(xFor(0), H - pad.bottom);
+            ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
+
+            ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            pts.forEach((p, i) => { i === 0 ? ctx.moveTo(xFor(i), yFor(p.y)) : ctx.lineTo(xFor(i), yFor(p.y)); });
+            ctx.stroke();
+
+            ctx.fillStyle = '#475569'; ctx.font = '10px Inter, sans-serif';
+            ctx.textAlign = 'right';
+            ctx.fillText(`${maxY.toFixed(1)}ft`, pad.left - 4, pad.top + 4);
+            ctx.fillText(`${minY.toFixed(1)}ft`, pad.left - 4, H - pad.bottom);
+            ctx.textAlign = 'center';
+            pts.forEach((p, i) => { if (i % 6 === 0 || i === pts.length - 1) ctx.fillText(p.label, xFor(i), H - 8); });
+        }
+
+        function drawPressureChart(hourly) {
+            const canvas = document.getElementById('pressure-chart');
+            if (!canvas || !hourly.length) return;
+            const rect = canvas.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = rect.width * dpr; canvas.height = rect.height * dpr;
+            const ctx = canvas.getContext('2d');
+            ctx.scale(dpr, dpr);
+            const W = rect.width, H = rect.height;
+            const pad = { top: 14, right: 14, bottom: 20, left: 40 };
+            const pW = W - pad.left - pad.right, pH = H - pad.top - pad.bottom;
+            ctx.clearRect(0, 0, W, H);
+
+            const vals = hourly.map(h => h.pressure ?? 1013);
+            const minY = Math.min(...vals) - 1.5, maxY = Math.max(...vals) + 1.5;
+            const xFor = i => pad.left + (i / Math.max(1, vals.length - 1)) * pW;
+            const yFor = v => pad.top + pH - ((v - minY) / Math.max(1, maxY - minY)) * pH;
+
+            const grad = ctx.createLinearGradient(0, pad.top, 0, H - pad.bottom);
+            grad.addColorStop(0, 'rgba(13, 148, 136, 0.25)');
+            grad.addColorStop(1, 'rgba(13, 148, 136, 0.02)');
+            ctx.beginPath();
+            vals.forEach((v, i) => { i === 0 ? ctx.moveTo(xFor(i), yFor(v)) : ctx.lineTo(xFor(i), yFor(v)); });
+            ctx.lineTo(xFor(vals.length - 1), H - pad.bottom);
+            ctx.lineTo(xFor(0), H - pad.bottom);
+            ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
+
+            ctx.strokeStyle = '#0d9488'; ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            vals.forEach((v, i) => { i === 0 ? ctx.moveTo(xFor(i), yFor(v)) : ctx.lineTo(xFor(i), yFor(v)); });
+            ctx.stroke();
+
+            ctx.fillStyle = '#64748b'; ctx.font = '10px Inter, sans-serif';
+            ctx.textAlign = 'right';
+            ctx.fillText(`${Math.round(maxY)}`, pad.left - 5, pad.top + 4);
+            ctx.fillText(`${Math.round(minY)}`, pad.left - 5, H - pad.bottom);
+            ctx.textAlign = 'center';
+            hourly.forEach((h, i) => { if (i % 6 === 0 || i === hourly.length - 1) ctx.fillText(h.label, xFor(i), H - 5); });
+        }
+
+        function drawRouteCanvas(r) {
+            const canvas = document.getElementById('route-canvas');
+            if (!canvas) return;
+            const rect = canvas.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = rect.width * dpr; canvas.height = rect.height * dpr;
+            const ctx = canvas.getContext('2d');
+            ctx.scale(dpr, dpr);
+            const W = rect.width, H = rect.height, pad = 34;
+            ctx.clearRect(0, 0, W, H);
+
+            const lats = r.legs.map(l => l.lat), lons = r.legs.map(l => l.lon);
+            const minLat = Math.min(...lats), maxLat = Math.max(...lats);
+            const minLon = Math.min(...lons), maxLon = Math.max(...lons);
+            const spanLat = Math.max(0.05, maxLat - minLat), spanLon = Math.max(0.05, maxLon - minLon);
+            const xFor = lon => pad + ((lon - minLon) / spanLon) * (W - pad * 2);
+            const yFor = lat => H - pad - ((lat - minLat) / spanLat) * (H - pad * 2);
+
+            ctx.strokeStyle = '#0d9488'; ctx.lineWidth = 3; ctx.setLineDash([6, 4]);
+            ctx.beginPath();
+            r.legs.forEach((l, i) => { i === 0 ? ctx.moveTo(xFor(l.lon), yFor(l.lat)) : ctx.lineTo(xFor(l.lon), yFor(l.lat)); });
+            ctx.stroke(); ctx.setLineDash([]);
+
+            const dotMap = { go: '#10b981', caution: '#f59e0b', nogo: '#ef4444' };
+            r.legs.forEach((l, i) => {
+                const x = xFor(l.lon), y = yFor(l.lat);
+                const rad = toRad((l.dir + 180) - 90);
+                ctx.save(); ctx.translate(x, y); ctx.rotate(rad);
+                ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.moveTo(-14, 0); ctx.lineTo(14, 0); ctx.lineTo(8, -5); ctx.moveTo(14, 0); ctx.lineTo(8, 5); ctx.stroke();
+                ctx.restore();
+
+                ctx.fillStyle = dotMap[l.legStatus]; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+                ctx.fillStyle = '#0f172a'; ctx.font = 'bold 10px Inter, sans-serif'; ctx.textAlign = 'center';
+                ctx.fillText(i === 0 ? 'Start' : i === 4 ? 'Dest' : `WP${i}`, x, y - 18);
+            });
+        }
+
+        function drawHourlyChart(hourly) {
+            const canvas = document.getElementById('hourly-chart');
+            if (!canvas || !hourly.length) return;
+            const rect = canvas.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = rect.width * dpr; canvas.height = rect.height * dpr;
+            const ctx = canvas.getContext('2d');
+            ctx.scale(dpr, dpr);
+            const W = rect.width, H = rect.height;
+            const pad = { top: 18, right: 36, bottom: 26, left: 36 };
+            const pW = W - pad.left - pad.right, pH = H - pad.top - pad.bottom;
+            ctx.clearRect(0, 0, W, H);
+
+            const maxWind = Math.max(25, ...hourly.map(h => h.gust)) + 3;
+            const maxWave = Math.max(6, ...hourly.map(h => h.waveFt ?? 0)) * 1.2;
+            const xFor = i => pad.left + (i / Math.max(1, hourly.length - 1)) * pW;
+            const yWind = v => pad.top + pH - (v / maxWind) * pH;
+            const yWave = v => pad.top + pH - (v / maxWave) * pH;
+
+            ctx.strokeStyle = '#e2e8f0'; ctx.fillStyle = '#64748b'; ctx.font = '10px Inter, sans-serif'; ctx.textAlign = 'right';
+            for (let t = 0; t <= 4; t++) {
+                const v = Math.round((maxWind / 4) * t);
+                const y = yWind(v);
+                ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(W - pad.right, y); ctx.stroke();
+                ctx.fillText(v + 'kt', pad.left - 5, y + 3);
+            }
+
+            const bw = Math.max(4, Math.min(14, (pW / hourly.length) * 0.55));
+            hourly.forEach((h, i) => {
+                if (h.waveFt == null) return;
+                const x = xFor(i), y = yWave(h.waveFt);
+                ctx.fillStyle = 'rgba(186, 230, 253, 0.72)'; ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
+                ctx.beginPath(); ctx.roundRect(x - bw / 2, y, bw, pad.top + pH - y, [3, 3, 0, 0]); ctx.fill(); ctx.stroke();
+            });
+
+            ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            hourly.forEach((h, i) => { i === 0 ? ctx.moveTo(xFor(i), yWind(h.gust)) : ctx.lineTo(xFor(i), yWind(h.gust)); });
+            ctx.stroke(); ctx.setLineDash([]);
+
+            ctx.strokeStyle = '#0d9488'; ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            hourly.forEach((h, i) => { i === 0 ? ctx.moveTo(xFor(i), yWind(h.wind)) : ctx.lineTo(xFor(i), yWind(h.wind)); });
+            ctx.stroke();
+
+            chartPoints = [];
+            ctx.fillStyle = '#64748b'; ctx.textAlign = 'center';
+            hourly.forEach((h, i) => {
+                chartPoints.push({ x: xFor(i), pt: h });
+                if (i % 3 === 0 || i === hourly.length - 1) ctx.fillText(h.label, xFor(i), H - 8);
+            });
+        }
+
+        function setupChartInteraction() {
+            const canvas = document.getElementById('hourly-chart');
+            const tt = document.getElementById('chart-tooltip');
+            const show = cx => {
+                if (!chartPoints.length) return;
+                const rect = canvas.getBoundingClientRect();
+                const mx = cx - rect.left;
+                let best = chartPoints[0], md = Infinity;
+                chartPoints.forEach(c => { const d = Math.abs(c.x - mx); if (d < md) { md = d; best = c; } });
+                const h = best.pt;
+                tt.innerHTML = `<div class="font-bold text-teal-300 border-b border-navy-700 pb-0.5 mb-1">${h.label} Local</div>
+                    <div class="flex justify-between gap-3"><span>Wind:</span><span class="font-bold">${degToCompass(h.dir)} ${h.wind.toFixed(0)} kt</span></div>
+                    <div class="flex justify-between gap-3"><span>Gusts:</span><span class="font-bold text-amber-300">${h.gust.toFixed(0)} kt</span></div>
+                    <div class="flex justify-between gap-3"><span>Wave:</span><span class="font-bold text-sky-300">${h.waveFt != null ? `${h.waveFt.toFixed(1)} ft` : '—'}</span></div>`;
+                tt.classList.remove('hidden');
+                tt.style.left = `${Math.min(rect.width - 160, Math.max(8, best.x - 75))}px`;
+                tt.style.top = '8px';
+            };
+            canvas.addEventListener('mousemove', e => show(e.clientX));
+            canvas.addEventListener('touchmove', e => { if (e.touches[0]) show(e.touches[0].clientX); }, { passive: true });
+            canvas.addEventListener('mouseleave', () => tt.classList.add('hidden'));
+            canvas.addEventListener('touchend', () => tt.classList.add('hidden'));
+        }
+
+        // ============================================================
+        // 10. UI EVENTS & INIT
+        // ============================================================
+        function setTab(tab) {
+            state.tab = tab;
+            ['briefing', 'route', 'lab'].forEach(t => {
+                const btn = document.getElementById(`tab-${t}`);
+                const view = document.getElementById(`view-${t}`);
+                if (t === tab) {
+                    btn.className = 'tab-btn flex-1 md:flex-none flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all bg-teal-600 text-white shadow';
+                    view.classList.remove('hidden');
+                } else {
+                    btn.className = 'tab-btn flex-1 md:flex-none flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all text-slate-300 hover:text-white';
+                    view.classList.add('hidden');
+                }
+            });
+            if (state.liveData) {
+                if (tab === 'briefing') {
+                    requestAnimationFrame(() => {
+                        drawTideChart(state.liveData.hourly);
+                        drawPressureChart(state.liveData.hourly);
+                    });
+                    if (state.radarMap) setTimeout(() => state.radarMap.invalidateSize(), 150);
+                }
+                if (tab === 'lab') requestAnimationFrame(() => drawHourlyChart(state.liveData.hourly));
+            }
+            if (tab === 'route' && state.routeResult) {
+                requestAnimationFrame(() => drawRouteCanvas(state.routeResult));
+            }
+        }
+
+        function selectBoat(boatId) {
+            state.boatId = boatId;
+            const p = BOAT_PROFILES[boatId];
+            state.maxWind = p.maxWind;
+            state.draft = p.draft;
+            state.cruiseSpeed = p.speed;
+            document.getElementById('slider-wind').value = p.maxWind;
+            document.getElementById('slider-draft').value = p.draft;
+            document.getElementById('route-speed-input').value = p.speed.toFixed(1);
+            updateSliderLabels();
+            renderAll();
+        }
+
+        function handleSliderChange() {
+            state.maxWind = Number(document.getElementById('slider-wind').value);
+            state.draft = Number(document.getElementById('slider-draft').value);
+            updateSliderLabels();
+            renderAll();
+        }
+
+        function updateSliderLabels() {
+            document.getElementById('val-wind').textContent = `${state.maxWind} kt`;
+            document.getElementById('val-draft').textContent = `${state.draft.toFixed(1)} ft`;
+        }
+
+        document.addEventListener('click', e => {
+            ['start', 'dest'].forEach(t => {
+                const dd = document.getElementById(`${t}-results-dropdown`);
+                const inp = document.getElementById(t === 'start' ? 'location-search-input' : 'dest-search-input');
+                if (dd && !dd.contains(e.target) && e.target !== inp) dd.classList.add('hidden');
+            });
+        });
+
+        window.addEventListener('resize', () => {
+            if (!state.liveData) return;
+            if (state.tab === 'briefing') {
+                drawTideChart(state.liveData.hourly);
+                drawPressureChart(state.liveData.hourly);
+            }
+            if (state.tab === 'lab') drawHourlyChart(state.liveData.hourly);
+            if (state.tab === 'route' && state.routeResult) drawRouteCanvas(state.routeResult);
+        });
+
+        window.addEventListener('DOMContentLoaded', () => {
+            const now = new Date();
+            now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+            document.getElementById('route-departure').value = now.toISOString().slice(0, 16);
+            setupChartInteraction();
+            loadLocationData();
+        });
+    </script>
+</body>
+</html>
