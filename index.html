@@ -2646,5 +2646,90 @@ else if (legStatus === 'caution' && worstStatus === 'go') worstStatus = 'caution
     };
 })();
 </script>
+    <!-- HELMBRIEF PATCH: Add 5th 'Sea State' Tile to First Mate Decision Matrix -->
+<script>
+(function () {
+    const SEA_KEY = 'helmbrief_sea_mode_v1';
+    const MODES = {
+        bay:     { label: 'Bay / Protected', cautionFt: 2.0, nogoFt: 3.5, cautionSteep: 0.60, nogoSteep: 0.75 },
+        coastal: { label: 'Coastal',         cautionFt: 4.5, nogoFt: 6.5, cautionSteep: 0.65, nogoSteep: 0.80 },
+        ocean:   { label: 'Open Ocean',      cautionFt: 6.0, nogoFt: 8.5, cautionSteep: 0.70, nogoSteep: 0.85 }
+    };
+
+    const cardStyle = {
+        go:      'bg-emerald-50/70 border-emerald-200',
+        caution: 'bg-amber-50/80 border-amber-200',
+        nogo:    'bg-rose-50/80 border-rose-200'
+    };
+    const dotStyle = {
+        go:      'bg-emerald-500',
+        caution: 'bg-amber-500',
+        nogo:    'bg-rose-500'
+    };
+
+    const prevRenderRoute = window.renderRouteResults;
+    window.renderRouteResults = function (shouldFitBounds = true) {
+        prevRenderRoute(shouldFitBounds);
+
+        const matrix = document.getElementById('first-mate-matrix');
+        const r = state.routeResult;
+        if (!matrix || !r || !Array.isArray(r.legs) || !r.legs.length) return;
+
+        const grid = matrix.querySelector('.grid');
+        if (!grid || document.getElementById('hb-sea-state-tile')) return;
+
+        // Upgrade 4-col desktop grid to 5-col
+        grid.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3';
+
+        let savedId = 'coastal';
+        try { savedId = localStorage.getItem(SEA_KEY) || 'coastal'; } catch (_) {}
+        const m = MODES[savedId] || MODES.coastal;
+
+        // Find worst wave leg
+        const marineLegs = r.legs.filter(l => l.waveFt != null && !isNaN(l.waveFt));
+        let seaStatus = 'go', seaTitle = 'No Wave Data', seaNote = 'Inland or sheltered route — wave grid unavailable.';
+
+        if (marineLegs.length > 0) {
+            const worst = marineLegs.reduce((a, b) => (b.waveFt > a.waveFt ? b : a), marineLegs[0]);
+            const steep = (worst.period && worst.period > 0) ? (worst.waveFt / worst.period) : 0;
+            const legName = worst.label.replace(/^(Start|Dest):\s*/, '');
+            const perStr = worst.period ? ` @${worst.period.toFixed(0)}s` : '';
+
+            if (worst.waveFt >= m.nogoFt || (worst.waveFt >= m.cautionFt && steep >= m.nogoSteep)) {
+                seaStatus = 'nogo';
+                seaTitle = `Exceeds ${m.label} (${worst.waveFt.toFixed(1)} ft${perStr})`;
+                seaNote = `Worst leg at ${legName} breaks your ${m.nogoFt.toFixed(1)} ft ${m.label.toLowerCase()} limit.`;
+            } else if (worst.waveFt >= m.cautionFt || (worst.waveFt >= Math.max(1.5, m.cautionFt - 1.5) && steep >= m.cautionSteep)) {
+                seaStatus = 'caution';
+                seaTitle = `Choppy (${worst.waveFt.toFixed(1)} ft${perStr})`;
+                seaNote = `Worst leg at ${legName} is inside your ${m.cautionFt.toFixed(1)}–${m.nogoFt.toFixed(1)} ft amber range.`;
+            } else {
+                seaStatus = 'go';
+                seaTitle = `Manageable (${worst.waveFt.toFixed(1)} ft${perStr})`;
+                seaNote = `All legs stay below your ${m.cautionFt.toFixed(1)} ft ${m.label.toLowerCase()} threshold.`;
+            }
+        }
+
+        const tile = document.createElement('div');
+        tile.id = 'hb-sea-state-tile';
+        tile.className = `p-3 rounded-xl border ${cardStyle[seaStatus]}`;
+        tile.innerHTML = `
+            <div class="flex items-center justify-between gap-2 mb-1">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Sea State</span>
+                <span class="w-2 h-2 rounded-full ${dotStyle[seaStatus]} shrink-0"></span>
+            </div>
+            <div class="text-xs font-extrabold text-slate-900">${seaTitle}</div>
+            <div class="text-[11px] text-slate-700 mt-0.5 leading-snug">${seaNote}</div>
+        `;
+
+        // Insert right after Sail Plan / Reefing (2nd tile in the row)
+        if (grid.children.length >= 1) {
+            grid.children[0].insertAdjacentElement('afterend', tile);
+        } else {
+            grid.appendChild(tile);
+        }
+    };
+})();
+</script>
 </body>
 </html>
