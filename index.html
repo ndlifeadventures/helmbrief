@@ -2445,5 +2445,54 @@
     };
 })();
 </script>
+    <!-- HELMBRIEF PATCH: Full-Screen Toggle for Route Map -->
+<style>
+    .hb-map-fullscreen {
+        position: fixed !important;
+        inset: 0 !important;
+        z-index: 9999 !important;
+        width: 100vw !important;
+        height: 100vh !important;
+        min-height: 100vh !important;
+        border-radius: 0 !important;
+        border: none !important;
+        margin: 0 !important;
+    }
+    .hb-map-fullscreen #route-map {
+        width: 100% !important;
+        height: 100% !important;
+    }
+</style>
+<script>
+(function () {
+    const mapEl = document.getElementById('route-map');
+    if (!mapEl || !mapEl.parentElement) return;
+    const wrapper = mapEl.parentElement;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'hb-route-fullscreen-btn';
+    btn.className = 'absolute top-2.5 right-2.5 z-[500] bg-white/95 hover:bg-teal-50 text-navy-900 border border-slate-300 shadow-md rounded-lg px-2.5 py-1.5 text-[11px] font-bold flex items-center gap-1 transition';
+    btn.innerHTML = '<span>⤢ Expand</span>';
+    wrapper.appendChild(btn);
+
+    function toggleFullscreen(forceExit) {
+        const isFull = forceExit ? false : !wrapper.classList.contains('hb-map-fullscreen');
+        wrapper.classList.toggle('hb-map-fullscreen', isFull);
+        document.body.style.overflow = isFull ? 'hidden' : '';
+        btn.innerHTML = isFull ? '<span>✕ Exit Fullscreen</span>' : '<span>⤢ Expand</span>';
+        if (state.routeMap) {
+            setTimeout(() => state.routeMap.invalidateSize(), 120);
+        }
+    }
+
+    btn.addEventListener('click', () => toggleFullscreen(false));
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && wrapper.classList.contains('hb-map-fullscreen')) {
+            toggleFullscreen(true);
+        }
+    });
+})();
+</script>
 </body>
 </html>
