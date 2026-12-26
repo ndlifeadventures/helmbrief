@@ -1507,9 +1507,11 @@
                 etaDate: new Date(depDate.getTime() + (pt.distFromStart / speed) * 3600000)
             }));
 
+            if (!keepCustomWaypoints) {
             document.getElementById('route-empty').classList.add('hidden');
             document.getElementById('route-results').classList.add('hidden');
             document.getElementById('route-loading').classList.remove('hidden');
+            }
 
             try {
                 const lats = wps.map(w => w.lat.toFixed(4)).join(',');
@@ -1596,7 +1598,7 @@
                 });
 
                 state.routeResult = { start, dest, totalNM, bearing: overallBearing, totalHours, speed, worstStatus, legs, worstWaveLabel, shiftText, maxPressureDrop };
-                renderRouteResults();
+                renderRouteResults(!keepCustomWaypoints);
             } catch (err) {
                 document.getElementById('route-loading').classList.add('hidden');
                 document.getElementById('route-empty').classList.remove('hidden');
@@ -1604,7 +1606,7 @@
             }
         }
 
-        function renderRouteResults() {
+        function renderRouteResults(shouldFitBounds = true) {
             const r = state.routeResult;
             if (!r) return;
             document.getElementById('route-loading').classList.add('hidden');
@@ -1726,13 +1728,13 @@
                 </div>
             `).join('');
 
-            requestAnimationFrame(() => drawRouteMap(r));
+            requestAnimationFrame(() => drawRouteMap(r, shouldFitBounds));
         }
 
         // ============================================================
         // 9. ROUTE LEAFLET MAP & CANVAS CHARTS
         // ============================================================
-        function drawRouteMap(r) {
+        function drawRouteMap(r, shouldFitBounds = true) {
             if (typeof L === 'undefined' || !r || !r.legs || !r.legs.length) return;
             const container = document.getElementById('route-map');
             if (!container) return;
@@ -1802,7 +1804,9 @@
 
             setTimeout(() => {
                 state.routeMap.invalidateSize();
+                if (shouldFitBounds) {
                 state.routeMap.fitBounds(routeLine.getBounds(), { padding: [38, 38], maxZoom: 12 });
+                }
             }, 120);
         }
 
