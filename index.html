@@ -2060,5 +2060,390 @@
             loadLocationData();
         });
     </script>
+    <!-- HELMBRIEF UNIFIED PATCH: Sprint Items 1, 2 & 3 (7.2 ft draft + 4 presets + localStorage, First Mate Decision Matrix, Attribution Footer) -->
+<script>
+(function () {
+    // ============================================================
+    // ITEM 1: 7.2 ft Default Draft, 4 Boat Presets & localStorage
+    // ============================================================
+    const STORAGE_KEY = 'helmbrief_boat_profile_v1';
+
+    BOAT_PROFILES.cutter51    = { id: 'cutter51',    name: "ND Life (Passport 51)",   maxWind: 22, draft: 7.2, speed: 6.5 };
+    BOAT_PROFILES.cruiser35   = { id: 'cruiser35',   name: "Mid Cruiser (33–42 ft)",  maxWind: 18, draft: 5.8, speed: 5.8 };
+    BOAT_PROFILES.daysailor24 = { id: 'daysailor24', name: "Small Cruiser (25–32 ft)", maxWind: 15, draft: 4.5, speed: 4.8 };
+    BOAT_PROFILES.cat45       = { id: 'cat45',       name: "Heavy / Cat (40–50 ft)",  maxWind: 20, draft: 4.0, speed: 6.8 };
+
+    function saveProfile(isCustom) {
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                boatId: isCustom ? 'custom' : state.boatId,
+                maxWind: state.maxWind,
+                draft: state.draft,
+                cruiseSpeed: state.cruiseSpeed
+            }));
+        } catch (_) {}
+    }
+
+    function loadProfile() {
+        try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            return raw ? JSON.parse(raw) : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function syncProfileUI(isCustom) {
+        const wEl = document.getElementById('slider-wind');
+        const dEl = document.getElementById('slider-draft');
+        const sEl = document.getElementById('route-speed-input');
+        if (wEl) wEl.value = state.maxWind;
+        if (dEl) dEl.value = state.draft;
+        if (sEl) sEl.value = state.cruiseSpeed.toFixed(1);
+        updateSliderLabels();
+
+        const badge = document.getElementById('hb-profile-badge');
+        if (badge) {
+            if (isCustom) {
+                badge.textContent = 'Custom (Saved on device)';
+                badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300';
+            } else {
+                const name = BOAT_PROFILES[state.boatId]?.name || 'ND Life';
+                badge.textContent = `Preset: ${name}`;
+                badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200';
+            }
+        }
+    }
+
+    const firstBtn = document.getElementById('boat-cutter51');
+    if (firstBtn && firstBtn.parentElement) {
+        const grid = firstBtn.parentElement;
+        grid.className = 'grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3.5';
+        grid.innerHTML = `
+            <button onclick="selectBoat('cutter51')" id="boat-cutter51" class="boat-btn text-left p-2 rounded-xl border-2 transition-all">
+                <div class="text-[11px] font-bold leading-tight">ND Life (51')</div>
+                <div class="text-[10px] text-slate-500 mt-0.5">6.5kt &bull; 7.2ft</div>
+            </button>
+            <button onclick="selectBoat('cruiser35')" id="boat-cruiser35" class="boat-btn text-left p-2 rounded-xl border-2 transition-all">
+                <div class="text-[11px] font-bold leading-tight">Mid (33–42')</div>
+                <div class="text-[10px] text-slate-500 mt-0.5">5.8kt &bull; 5.8ft</div>
+            </button>
+            <button onclick="selectBoat('daysailor24')" id="boat-daysailor24" class="boat-btn text-left p-2 rounded-xl border-2 transition-all">
+                <div class="text-[11px] font-bold leading-tight">Small (25–32')</div>
+                <div class="text-[10px] text-slate-500 mt-0.5">4.8kt &bull; 4.5ft</div>
+            </button>
+            <button onclick="selectBoat('cat45')" id="boat-cat45" class="boat-btn text-left p-2 rounded-xl border-2 transition-all">
+                <div class="text-[11px] font-bold leading-tight">Cat / Shoal</div>
+                <div class="text-[10px] text-slate-500 mt-0.5">6.8kt &bull; 4.0ft</div>
+            </button>
+        `;
+    }
+
+    const draftSlider = document.getElementById('slider-draft');
+    if (draftSlider && draftSlider.closest('.grid')) {
+        const bar = document.createElement('div');
+        bar.className = 'flex items-center justify-between gap-2 pt-2.5 mt-2.5 border-t border-slate-100';
+        bar.innerHTML = `
+            <span id="hb-profile-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">Preset: ND Life (Passport 51)</span>
+            <button type="button" id="hb-reset-profile" class="text-[10px] font-bold text-slate-500 hover:text-teal-700 underline">Reset to ND Life (7.2 ft)</button>
+        `;
+        draftSlider.closest('.grid').parentElement.appendChild(bar);
+        document.getElementById('hb-reset-profile').addEventListener('click', () => {
+            localStorage.removeItem(STORAGE_KEY);
+            window.selectBoat('cutter51');
+        });
+    }
+
+    const origSelectBoat = window.selectBoat;
+    window.selectBoat = function (boatId) {
+        if (!BOAT_PROFILES[boatId]) return;
+        origSelectBoat(boatId);
+        saveProfile(false);
+        syncProfileUI(false);
+    };
+
+    const origSliderChange = window.handleSliderChange;
+    window.handleSliderChange = function () {
+        state.boatId = 'custom';
+        origSliderChange();
+        saveProfile(true);
+        syncProfileUI(true);
+    };
+
+    const saved = loadProfile();
+    if (saved && typeof saved.draft === 'number' && typeof saved.maxWind === 'number') {
+        state.boatId = saved.boatId || 'custom';
+        state.maxWind = saved.maxWind;
+        state.draft = saved.draft;
+        state.cruiseSpeed = saved.cruiseSpeed || 6.5;
+        syncProfileUI(state.boatId === 'custom');
+    } else {
+        state.boatId = 'cutter51';
+        state.maxWind = 22;
+        state.draft = 7.2;
+        state.cruiseSpeed = 6.5;
+        syncProfileUI(false);
+    }
+
+    // ============================================================
+    // ITEM 2: First Mate Decision Matrix (Route Planning Page)
+    // ============================================================
+    function buildFirstMateMatrix(r) {
+        const legs = r.legs || [];
+        if (!legs.length) return '';
+
+        const peakWind = Math.max(...legs.map(l => l.wind));
+        const peakGust = Math.max(...legs.map(l => l.gust));
+        const limit = state.maxWind;
+
+        // 1. Sail Plan / Reefing
+        let reefStatus = 'go', reefTitle = 'Full Sail', reefNote = `Peaks stay at ${peakWind.toFixed(0)} kt (gusts ${peakGust.toFixed(0)} kt), inside your ${limit} kt comfort limit.`;
+        if (peakWind > limit + 3 || peakGust > limit + 10) {
+            reefStatus = 'nogo'; reefTitle = 'Hold / Heavy Weather';
+            reefNote = `Peak ${peakWind.toFixed(0)} kt (gusts ${peakGust.toFixed(0)} kt) exceeds your ${limit} kt limit. Consider holding in port.`;
+        } else if (peakWind >= limit - 3 || peakGust > limit) {
+            reefStatus = 'caution'; reefTitle = 'Tuck 1st Reef Early';
+            reefNote = `Peaks near ${peakWind.toFixed(0)} kt (gusts ${peakGust.toFixed(0)} kt). Reef before the windward or strongest leg.`;
+        }
+
+        // 2. Wind-vs-Current Chop
+        const chopLegs = legs.filter(l => l.legChopAlert);
+        let chopStatus = 'go', chopTitle = 'No Opposition Alerts', chopNote = 'Wind and current are aligned or mild across all legs.';
+        if (chopLegs.length > 0) {
+            chopStatus = 'caution';
+            chopTitle = `Steep Chop (${chopLegs.length} leg${chopLegs.length > 1 ? 's' : ''})`;
+            const names = chopLegs.map(l => l.label.replace(/^(Start|Dest):\s*/, '')).join(', ');
+            chopNote = `Wind opposes current at: ${names}. Expect short, wet chop.`;
+        }
+
+        // 3. Departure Shift Suggestion
+        const worstIdx = legs.reduce((best, l, idx, arr) => (l.wind > arr[best].wind ? idx : best), 0);
+        let depStatus = 'go', depTitle = 'Depart on Schedule', depNote = 'No departure shift needed based on wind distribution along the route.';
+        if (r.worstStatus !== 'go' && worstIdx <= Math.floor(legs.length / 2)) {
+            depStatus = 'caution'; depTitle = 'Consider +2 to +4h Shift';
+            depNote = `Peak wind (${legs[worstIdx].wind.toFixed(0)} kt) hits early (${legs[worstIdx].label}). Sliding departure later may ease initial legs.`;
+        } else if (r.worstStatus === 'nogo') {
+            depStatus = 'nogo'; depTitle = 'Re-evaluate Window';
+            depNote = `Heavy leg occurs later (${legs[worstIdx].label}). Look for a calmer weather window before committing.`;
+        }
+
+        // 4. Night-Arrival Check
+        const destEta = legs[legs.length - 1].etaDate;
+        const arrHour = destEta.getHours();
+        const isNightArrival = arrHour >= 19 || arrHour < 6;
+        const arrTimeStr = destEta.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const nightStatus = isNightArrival ? 'caution' : 'go';
+        const nightTitle = isNightArrival ? `Night Arrival (${arrTimeStr})` : `Daylight Arrival (${arrTimeStr})`;
+        const nightNote = isNightArrival
+            ? `Low-light entry planned. Verify lit aids to navigation and confirm ≥${(state.draft + 2.0).toFixed(1)} ft depth before approach.`
+            : `Arriving in daylight hours. Confirm tide clearance for your ${state.draft.toFixed(1)} ft draft.`;
+
+        const cardStyle = {
+            go: 'bg-emerald-50/70 border-emerald-200',
+            caution: 'bg-amber-50/80 border-amber-200',
+            nogo: 'bg-rose-50/80 border-rose-200'
+        };
+        const dotStyle = {
+            go: 'bg-emerald-500',
+            caution: 'bg-amber-500',
+            nogo: 'bg-rose-500'
+        };
+
+        const cell = (kicker, status, title, note) => `
+            <div class="p-3 rounded-xl border ${cardStyle[status]}">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">${kicker}</span>
+                    <span class="w-2 h-2 rounded-full ${dotStyle[status]} shrink-0"></span>
+                </div>
+                <div class="text-xs font-extrabold text-slate-900">${title}</div>
+                <div class="text-[11px] text-slate-700 mt-0.5 leading-snug">${note}</div>
+            </div>
+        `;
+
+        return `
+            <section id="first-mate-matrix" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                        <i data-lucide="shield-check" class="w-4 h-4 text-teal-600"></i>
+                        First Mate Decision Matrix
+                    </h3>
+                    <span class="text-[10px] font-semibold text-slate-500">Tuned to ${state.maxWind} kt limit &bull; ${state.draft.toFixed(1)} ft draft</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    ${cell('Sail Plan / Reefing', reefStatus, reefTitle, reefNote)}
+                    ${cell('Wind vs. Current', chopStatus, chopTitle, chopNote)}
+                    ${cell('Departure Timing', depStatus, depTitle, depNote)}
+                    ${cell('Arrival Light', nightStatus, nightTitle, nightNote)}
+                </div>
+            </section>
+        `;
+    }
+
+    const origRenderRouteResults = window.renderRouteResults;
+    window.renderRouteResults = function (shouldFitBounds = true) {
+        origRenderRouteResults(shouldFitBounds);
+        const r = state.routeResult;
+        const banner = document.getElementById('route-summary-banner');
+        if (!r || !banner) return;
+
+        const existing = document.getElementById('first-mate-matrix');
+        if (existing) existing.remove();
+
+        banner.insertAdjacentHTML('afterend', buildFirstMateMatrix(r));
+        if (window.lucide) lucide.createIcons();
+    };
+
+    // ============================================================
+    // ITEM 3: Clean Data Attribution Footer
+    // ============================================================
+    const footer = document.querySelector('footer');
+    if (footer) {
+        footer.innerHTML = `
+            <a href="https://open-meteo.com/" target="_blank" rel="noopener" class="hover:text-teal-700 font-medium underline">Open-Meteo.com</a>
+            <span class="mx-1.5 text-slate-300">|</span>
+            <a href="https://www.rainviewer.com/" target="_blank" rel="noopener" class="hover:text-teal-700 font-medium underline">RainViewer.com</a>
+            <span class="mx-1.5 text-slate-300">|</span>
+            <a href="https://www.weather.gov/" target="_blank" rel="noopener" class="hover:text-teal-700 font-medium underline">NOAA/NWS</a>
+            <span class="mx-1.5 text-slate-300">|</span>
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" class="hover:text-teal-700 font-medium underline">&copy; OpenStreetMap contributors</a>
+        `;
+    }
+
+    if (state.liveData) renderAll();
+})();
+</script>
+    <!-- HELMBRIEF PATCH: Local Route Save + Timestamp + International Tide Fallback -->
+<script>
+(function () {
+    const ROUTE_STORAGE_KEY = 'helmbrief_saved_route_v1';
+
+    function saveRouteState() {
+        if (!state.routeResult) return;
+        try {
+            localStorage.setItem(ROUTE_STORAGE_KEY, JSON.stringify({
+                savedAt: Date.now(),
+                start: state.location,
+                dest: state.destLocation,
+                customWaypoints: state.customWaypoints,
+                speed: Number(document.getElementById('route-speed-input')?.value) || state.cruiseSpeed,
+                departure: document.getElementById('route-departure')?.value || ''
+            }));
+        } catch (_) {}
+    }
+
+    function loadSavedRoute() {
+        try {
+            const raw = localStorage.getItem(ROUTE_STORAGE_KEY);
+            return raw ? JSON.parse(raw) : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function clearSavedRoute() {
+        localStorage.removeItem(ROUTE_STORAGE_KEY);
+        const tsEl = document.getElementById('hb-route-saved-ts');
+        if (tsEl) tsEl.remove();
+        state.customWaypoints = null;
+        state.destLocation = null;
+        state.routeResult = null;
+        const dIn = document.getElementById('dest-search-input');
+        if (dIn) dIn.value = '';
+        document.getElementById('route-results')?.classList.add('hidden');
+        document.getElementById('route-empty')?.classList.remove('hidden');
+    }
+
+    function renderSavedTimestamp(tsMs) {
+        const banner = document.getElementById('route-summary-banner');
+        if (!banner || !tsMs) return;
+        const existing = document.getElementById('hb-route-saved-ts');
+        if (existing) existing.remove();
+
+        const dt = new Date(tsMs);
+        const stamp = dt.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' at ' + dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+        const strip = document.createElement('div');
+        strip.id = 'hb-route-saved-ts';
+        strip.className = 'flex flex-wrap items-center justify-between gap-2 mt-3 pt-2.5 border-t border-black/10 text-[11px] font-semibold';
+        strip.innerHTML = `
+            <span class="opacity-85">Saved locally: <strong>${stamp}</strong> (persists on refresh)</span>
+            <button type="button" id="hb-clear-route-btn" class="underline hover:opacity-70 font-bold">Clear Saved Route</button>
+        `;
+        banner.appendChild(strip);
+        document.getElementById('hb-clear-route-btn').addEventListener('click', clearSavedRoute);
+    }
+
+    // Wrap renderRouteResults to auto-save & show timestamp
+    const prevRenderRoute = window.renderRouteResults;
+    window.renderRouteResults = function (shouldFitBounds = true) {
+        prevRenderRoute(shouldFitBounds);
+        saveRouteState();
+        const saved = loadSavedRoute();
+        if (saved && saved.savedAt) renderSavedTimestamp(saved.savedAt);
+    };
+
+    // Restore saved route on page load
+    window.addEventListener('DOMContentLoaded', () => {
+        const saved = loadSavedRoute();
+        if (!saved || !saved.start || !saved.dest) return;
+        state.location = saved.start;
+        state.destLocation = saved.dest;
+        state.customWaypoints = Array.isArray(saved.customWaypoints) ? saved.customWaypoints : null;
+        const sIn = document.getElementById('location-search-input');
+        const dIn = document.getElementById('dest-search-input');
+        const spIn = document.getElementById('route-speed-input');
+        const depIn = document.getElementById('route-departure');
+        if (sIn) sIn.value = saved.start.name || '';
+        if (dIn) dIn.value = saved.dest.name || '';
+        if (spIn && saved.speed) spIn.value = Number(saved.speed).toFixed(1);
+        if (depIn && saved.departure) depIn.value = saved.departure;
+
+        setTimeout(() => {
+            if (typeof window.calculatePassageRoute === 'function') {
+                window.calculatePassageRoute(true);
+            }
+        }, 400);
+    });
+
+    // ============================================================
+    // International Tide Fallback (nearest offshore Open-Meteo cell)
+    // ============================================================
+    const prevLoadLocation = window.loadLocationData;
+    window.loadLocationData = async function () {
+        await prevLoadLocation();
+        if (!state.liveData || state.liveData.hasTide || !state.location) return;
+
+        // If sea_level_height_msl came back empty (common in coastal ports like San Fernando, PH),
+        // probe 4 slightly offset offshore points (~0.15 deg ~9 NM) to catch the nearest ocean grid cell.
+        const { lat, lon } = state.location;
+        const offsets = [
+            [0, -0.15], [0, 0.15], [-0.15, 0], [0.15, 0]
+        ];
+        for (const [dLat, dLon] of offsets) {
+            try {
+                const probeUrl = `https://marine-api.open-meteo.com/v1/marine?latitude=${(lat + dLat).toFixed(4)}&longitude=${(lon + dLon).toFixed(4)}&hourly=wave_height,wave_direction,wave_period,sea_level_height_msl,ocean_current_velocity,ocean_current_direction&length_unit=imperial&timezone=auto`;
+                const mJson = await fetchJsonSafe(probeUrl);
+                const sl = mJson?.hourly?.sea_level_height_msl || [];
+                const valid = sl.filter(v => v != null);
+                if (valid.length > 0) {
+                    const mean = valid.reduce((a, b) => a + b, 0) / valid.length;
+                    const times = mJson.hourly.time || [];
+                    state.liveData.hourly.forEach(h => {
+                        const idx = times.indexOf(h.time);
+                        if (idx >= 0 && sl[idx] != null) {
+                            h.seaLevelRaw = sl[idx];
+                            h.tideFt = sl[idx] - mean;
+                        }
+                    });
+                    state.liveData.hasTide = true;
+                    renderAll();
+                    showBanner('Nearest offshore marine grid used for tide curve (coastal cell had no tide data).', 'info');
+                    break;
+                }
+            } catch (_) {}
+        }
+    };
+})();
+</script>
 </body>
 </html>
