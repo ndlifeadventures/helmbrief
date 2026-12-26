@@ -1567,11 +1567,26 @@
                     else if (waveAng.label === 'Following Sea') feelNote = 'smooth surfing/push';
                     const takeaway = `HDG ${Math.round(w.legBearing)}°T (${degToCompass(w.legBearing)}) — ${twa.label} in ${wind.toFixed(0)} kt ${degToCompass(dir)} with ${seaStr}; ${feelNote}; ${curImpact.toLowerCase()} current.`;
 
-                    let legStatus = 'go';
-                    if (wind > state.maxWind + 3) legStatus = 'nogo';
-                    else if (wind > state.maxWind - 3 || gust > state.maxWind || legChopAlert) legStatus = 'caution';
-                    if (legStatus === 'nogo') worstStatus = 'nogo';
-                    else if (legStatus === 'caution' && worstStatus === 'go') worstStatus = 'caution';
+                   const steepness = (waveFt != null && period && period > 0) ? (waveFt / period) : 0;
+
+let legStatus = 'go';
+if (
+    wind > state.maxWind + 3 ||
+    (waveFt != null && waveFt >= 6.5) ||
+    (waveFt != null && waveFt >= 4.5 && steepness >= 0.80)
+) {
+    legStatus = 'nogo';
+} else if (
+    wind > state.maxWind - 3 ||
+    gust > state.maxWind ||
+    legChopAlert ||
+    (waveFt != null && waveFt >= 4.5) ||
+    (waveFt != null && waveFt >= 3.0 && steepness >= 0.65)
+) {
+    legStatus = 'caution';
+}
+if (legStatus === 'nogo') worstStatus = 'nogo';
+else if (legStatus === 'caution' && worstStatus === 'go') worstStatus = 'caution';
 
                     return { ...w, wind, gust, dir, pressure, waveFt, period, waveDir, waveAng, waveComf, curKt, curDir, curImpact, legChopAlert, twa, takeaway, legStatus };
                 });
