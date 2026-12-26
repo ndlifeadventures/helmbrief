@@ -2532,5 +2532,119 @@ else if (legStatus === 'caution' && worstStatus === 'go') worstStatus = 'caution
     });
 })();
 </script>
+    <!-- HELMBRIEF PATCH: 3-Tier Sea State Tolerance Toggle (Bay / Coastal / Open Ocean) -->
+<script>
+(function () {
+    const SEA_KEY = 'helmbrief_sea_mode_v1';
+
+    const SEA_MODES = {
+        bay: {
+            id: 'bay',
+            label: 'Bay / Protected',
+            cautionFt: 2.0,
+            nogoFt: 3.5,
+            cautionSteep: 0.60,
+            nogoSteep: 0.75,
+            note: '2.0 ft amber • 3.5 ft red (Chesapeake / short chop)'
+        },
+        coastal: {
+            id: 'coastal',
+            label: 'Coastal',
+            cautionFt: 4.5,
+            nogoFt: 6.5,
+            cautionSteep: 0.65,
+            nogoSteep: 0.80,
+            note: '4.5 ft amber • 6.5 ft red (nearshore / inlet runs)'
+        },
+        ocean: {
+            id: 'ocean',
+            label: 'Open Ocean',
+            cautionFt: 6.0,
+            nogoFt: 8.5,
+            cautionSteep: 0.70,
+            nogoSteep: 0.85,
+            note: '6.0 ft amber • 8.5 ft red (bluewater / long swell)'
+        }
+    };
+
+    function getSeaMode() {
+        try {
+            const saved = localStorage.getItem(SEA_KEY);
+            return SEA_MODES[saved] ? SEA_MODES[saved] : SEA_MODES.coastal;
+        } catch (_) {
+            return SEA_MODES.coastal;
+        }
+    }
+
+    function applySeaModeToRoute() {
+        const r = state.routeResult;
+        if (!r || !Array.isArray(r.legs)) return;
+        const m = getSeaMode();
+        let worst = 'go';
+
+        r.legs.forEach(l => {
+            const steepness = (l.waveFt != null && l.period && l.period > 0) ? (l.waveFt / l.period) : 0;
+            let s = 'go';
+            if (
+                l.wind > state.maxWind + 3 ||
+                (l.waveFt != null && l.waveFt >= m.nogoFt) ||
+                (l.waveFt != null && l.waveFt >= m.cautionFt && steepness >= m.nogoSteep)
+            ) {
+                s = 'nogo';
+            } else if (
+                l.wind > state.maxWind - 3 ||
+                l.gust > state.maxWind ||
+                l.legChopAlert ||
+                (l.waveFt != null && l.waveFt >= m.cautionFt) ||
+                (l.waveFt != null && l.waveFt >= Math.max(1.5, m.cautionFt - 1.5) && steepness >= m.cautionSteep)
+            ) {
+                s = 'caution';
+            }
+            l.legStatus = s;
+            if (s === 'nogo') worst = 'nogo';
+            else if (s === 'caution' && worst === 'go') worst = 'caution';
+        });
+
+        r.worstStatus = worst;
+    }
+
+    window.setSeaMode = function (modeId) {
+        if (!SEA_MODES[modeId]) return;
+        try { localStorage.setItem(SEA_KEY, modeId); } catch (_) {}
+        applySeaModeToRoute();
+        if (state.routeResult) renderRouteResults(false);
+    };
+
+    const prevRenderRoute = window.renderRouteResults;
+    window.renderRouteResults = function (shouldFitBounds = true) {
+        applySeaModeToRoute();
+        prevRenderRoute(shouldFitBounds);
+
+        const matrix = document.getElementById('first-mate-matrix');
+        if (!matrix) return;
+        const header = matrix.querySelector('div');
+        if (!header || document.getElementById('hb-sea-mode-bar')) return;
+
+        const active = getSeaMode();
+        const bar = document.createElement('div');
+        bar.id = 'hb-sea-mode-bar';
+        bar.className = 'flex flex-wrap items-center justify-between gap-2 mb-3 pb-2.5 border-b border-slate-100';
+        bar.innerHTML = `
+            <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Sea State:</span>
+                ${Object.values(SEA_MODES).map(m => {
+                    const isActive = m.id === active.id;
+                    const cls = isActive
+                        ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-teal-50 hover:text-teal-800';
+                    return `<button type="button" onclick="setSeaMode('${m.id}')" class="text-[11px] font-bold px-2.5 py-1 rounded-lg border transition ${cls}">${m.label}</button>`;
+                }).join('')}
+            </div>
+            <span class="text-[10px] font-semibold text-slate-500">${active.note}</span>
+        `;
+        header.insertAdjacentElement('afterend', bar);
+    };
+})();
+</script>
 </body>
 </html>
